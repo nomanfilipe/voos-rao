@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""
+Gera dados FICTÍCIOS para ver o painel sem consultar o Google Voos.
+Os destinos vêm de config.json; os preços e companhias daqui são inventados.
+
+Uso: python exemplo.py [pasta_de_saida]   (padrão: docs/data)
+"""
+import datetime as dt
+import random
+import sys
+from pathlib import Path
+
+import coletor as C
+
+# Preço base inventado de cada destino de config.json (em reais).
+BASE = {"SSA": 560, "AJU": 600, "MCZ": 610, "REC": 620, "JPA": 640, "NAT": 650, "FOR": 680,
+        "JJD": 900, "SLZ": 740, "THE": 720, "BPS": 540, "IOS": 600, "IPN": 520,
+        "MVD": 1050, "AEP": 980, "SCL": 1100}
+CIAS = ["GOL", "LATAM", "Azul"]
+
+
+def gerar(data: dt.date, dias_ate: int, semente: str) -> list[dict]:
+    iso = data.isoformat()
+    saida = []
+    for d in C.DESTINOS:
+        aero = d["id"]
+        fixo = random.Random(f"{iso}{aero}")
+        if fixo.random() < 0.06:  # sem voo nesse dia
+            continue
+        ruido = random.Random(f"{semente}{iso}{aero}")
+        perto = 1 + 0.06 * max(0, 10 - dias_ate)
+        preco = BASE.get(aero, 700) * perto * fixo.uniform(0.5, 1.3) * ruido.uniform(0.94, 1.06)
+        saida.append({
+            "data": iso, "id": aero, "nome": d["nome"], "pais": d.get("pais", ""), "grupo": d["grupo"],
+            "aeroporto": aero, "preco": int(round(preco)), "cia": random.Random(aero).choice(CIAS),
+            "escalas": 1, "duracao_min": None,
+        })
+    return saida
+
+
+def main():
+    pasta = Path(sys.argv[1]) if len(sys.argv) > 1 else C.DADOS
+    agora = dt.datetime.now(C.TZ).replace(second=0, microsecond=0)
+    horarios = [tuple(map(int, h.split(":"))) for h in C.CFG["horarios_coleta"]]
+    execucoes = []
+    for atras in range(8, -1, -1):
+        dia = agora.date() - dt.timedelta(days=atras)
+        for hh, mm in horarios:
+            t = dt.datetime(dia.year, dia.month, dia.day, hh, mm, tzinfo=C.TZ)
+            if t <= agora:
+                execucoes.append(t)
+    for n, t in enumerate(execucoes):
+        datas = [t.date() + dt.timedelta(days=d) for d in range(C.CFG["dias_a_frente"])]
+        isos = [d.isoformat() for d in datas]
+        achados = [x for d in datas for x in gerar(d, (d - t.date()).days, t.isoformat())]
+        if n < len(execucoes) - 1:
+            C.registrar_precos(achados, isos, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
+        else:
+            C.publicar(achados, [], isos, t, pasta, exemplo=True)
+    print(f"Dados de exemplo gravados em {pasta} ({len(execucoes)} buscas simuladas)")
+
+
+if __name__ == "__main__":
+    main()
