@@ -162,6 +162,9 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], list[str]]:
             achados[k] = x
 
     pendentes = [(d, nome, rid) for d in datas for nome, rid in REGIOES.items()]
+    # Ordem aleatória: o Google recusa mais consultas no fim de uma sequência longa, então cada
+    # busca começa por datas diferentes e, ao longo do dia, todas as datas acabam cobertas.
+    random.shuffle(pendentes)
     for rodada in (1, 2):  # a 2ª rodada tenta de novo só o que falhou
         falhou = []
         for n, (data, nome, rid) in enumerate(pendentes):
@@ -183,8 +186,8 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], list[str]]:
         pendentes = falhou
         if not pendentes or not datas_ok:
             break
-        log(f"Tentando de novo {len(pendentes)} consultas em 20 s…")
-        time.sleep(20)
+        log(f"Tentando de novo {len(pendentes)} consultas em 90 s…")
+        time.sleep(90)
     falhas = [{"data": d, "regiao": nome} for d, nome, _ in pendentes]
 
     # Destinos da lista que o Explorar não trouxe: busca direta, rota por rota.
