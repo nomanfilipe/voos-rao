@@ -1,0 +1,70 @@
+name: Voos RAO
+
+on:
+  schedule:
+    # Horários em UTC. Brasília = UTC-3, então: 06:50, 12:50 e 18:50.
+    # Cada busca cobre 4 semanas e leva uns 5 minutos; o resumo chega por volta das 7h.
+    - cron: "50 9,15,21 * * *"
+  # Roda também quando o código ou a lista de destinos muda (a 1ª vez, logo após subir o projeto).
+  push:
+    branches: [main]
+    paths: ["coletor.py", "config.json", "requirements.txt", "docs/index.html", ".github/workflows/**"]
+  workflow_dispatch:
+    inputs:
+      forcar_resumo:
+        description: "Enviar o e-mail de resumo agora"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: voos-rao
+  cancel-in-progress: false
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - name: Buscar voos e enviar e-mails
+        run: python coletor.py ${{ inputs.forcar_resumo && '--forcar-resumo' || '' }}
+        env:
+          EMAIL_REMETENTE: ${{ secrets.EMAIL_REMETENTE }}
+          EMAIL_SENHA_APP: ${{ secrets.EMAIL_SENHA_APP }}
+          EMAIL_DESTINO: ${{ secrets.EMAIL_DESTINO }}
+          EMAIL_SMTP_HOST: ${{ vars.EMAIL_SMTP_HOST }}
+          EMAIL_SMTP_PORTA: ${{ vars.EMAIL_SMTP_PORTA }}
+          PAINEL_URL: ${{ vars.PAINEL_URL }}
+
+      - name: Guardar histórico no repositório
+        if: always()
+        run: |
+          git config user.name "voos-rao-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data estado
+          git diff --cached --quiet || git commit -m "Busca $(TZ=America/Sao_Paulo date '+%d/%m %H:%M')"
+          git pull --rebase --quiet
+          git push
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
