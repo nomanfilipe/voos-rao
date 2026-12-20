@@ -56,6 +56,8 @@ td.nada{color:var(--sub)}
 .comprar{display:inline-block;padding:5px 10px;border-radius:8px;background:var(--acento);color:var(--card);text-decoration:none;font-weight:600;font-size:12px}
 .comprar+small{margin-top:3px;color:var(--sub);font-weight:400}
 .mais{font-size:13px;color:var(--sub);margin:6px 2px 0}
+#ranking th:first-child,#ranking td:first-child{position:static;min-width:0;width:1%;color:var(--sub)}
+#ranking td small.dia{display:block;font-weight:400;color:var(--sub)}
 footer{color:var(--sub);font-size:12px;margin-top:34px}
 @media (max-width:600px){td:first-child{white-space:normal;min-width:104px;max-width:128px}}
 </style>
@@ -72,6 +74,7 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
     <input type="search" id="busca" placeholder="Buscar destino" aria-label="Buscar destino">
     <label><input type="checkbox" id="so500"> <span id="rotulo500">Só até R$ 500</span></label>
   </div>
+  <section id="ranking"></section>
   <div id="semanas"></div>
   <footer id="rodape"></footer>
 </main>
@@ -128,7 +131,22 @@ function melhor(dias){let m=null;for(const d of dias)for(const [k,c] of Object.e
 function desenhar(){
   const semanas=[0,7,14,21].map(n=>D.dias.slice(n,n+7)).filter(s=>s.length);
   $('#atalhos').innerHTML=semanas.map((s,k)=>{const m=melhor(s);return `<a class="sem" href="#semana-${k+1}"><b>Semana ${k+1}</b><span>${curto(s[0])} a ${curto(s[s.length-1])}</span><strong class="${m?cls(m.p):''}">${m?'desde '+brl(m.p):'sem preço'}</strong><span>${m?esc(info(m.k).nome):''}</span></a>`}).join('');
+  ranking();
   $('#semanas').innerHTML=semanas.map((s,k)=>semana(s,k)).join('');
+}
+
+function ranking(){
+  const linhas=Object.keys(D.destinos).filter(passa).map(id=>{
+    let b=null;
+    for(const d of D.dias){const c=(D.precos[d]||{})[id];if(c&&c.ok&&(!b||c.p<b.c.p))b={c,d}}
+    return {id,b};
+  }).filter(x=>x.b&&(!F.so500||x.b.c.p<D.limite_painel)).sort((a,b)=>a.b.c.p-b.b.c.p);
+  let h='<h2>Do mais barato ao mais caro · próximas 4 semanas</h2><p class="sub">Menor preço de cada destino em qualquer dia das 4 semanas.</p>';
+  if(!linhas.length){$('#ranking').innerHTML=h+'<p class="vazio">Nenhum destino com esses filtros.</p>';return}
+  h+='<div class="tabela"><table><tr><th>#</th><th class="esq">Destino</th><th>Menor preço</th><th class="esq">Comprar</th></tr>'+
+    linhas.map((x,n)=>{const i=info(x.id);return `<tr><td>${n+1}</td><td class="esq">${esc(i.nome)}${i.pais&&i.pais!=='Brasil'?` <small class="pais">${esc(i.pais)}</small>`:''}</td><td class="${cls(x.b.c.p)}">${brl(x.b.c.p)}<small class="dia">${dia(x.b.d)}</small></td><td class="esq"><a class="comprar" href="${google(alvo(x.id,x.b.c),x.b.d)}" target="_blank" rel="noopener">Comprar ↗</a></td></tr>`}).join('')+
+    '</table></div>';
+  $('#ranking').innerHTML=h;
 }
 
 function celula(c,k,d){
