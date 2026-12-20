@@ -31,5 +31,5 @@
   "max_escalas": 1,
   "hora_resumo": 7,
   "horarios_coleta": ["06:50", "12:50", "18:50"],
-  "pausa_segundos": [1.0, 2.5]
+  "pausa_segundos": [3.0, 6.0]
 }
