@@ -1,0 +1,35 @@
+{
+  "origem": "RAO",
+  "origem_nome": "Ribeirão Preto",
+  "fuso": "America/Sao_Paulo",
+  "dias_a_frente": 28,
+  "regioes": {
+    "Brasil": "/m/015fr",
+    "América do Sul": "/m/06n3y"
+  },
+  "destinos": [
+    {"nome": "Salvador", "aeroportos": ["SSA"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Aracaju", "aeroportos": ["AJU"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Maceió", "aeroportos": ["MCZ"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Recife", "aeroportos": ["REC"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "João Pessoa", "aeroportos": ["JPA"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Natal", "aeroportos": ["NAT"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Fortaleza", "aeroportos": ["FOR"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Jericoacoara", "aeroportos": ["JJD"], "pais": "Brasil", "grupo": "Nordeste", "outros_nomes": ["Jijoca de Jericoacoara"]},
+    {"nome": "São Luís", "aeroportos": ["SLZ"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Teresina", "aeroportos": ["THE"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Porto Seguro", "aeroportos": ["BPS"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Ilhéus", "aeroportos": ["IOS"], "pais": "Brasil", "grupo": "Nordeste"},
+    {"nome": "Ipatinga", "aeroportos": ["IPN"], "pais": "Brasil", "grupo": "Minas Gerais"},
+    {"nome": "Montevidéu", "aeroportos": ["MVD"], "pais": "Uruguai", "grupo": "América do Sul", "outros_nomes": ["Montevideo"]},
+    {"nome": "Buenos Aires", "aeroportos": ["AEP", "EZE"], "pais": "Argentina", "grupo": "América do Sul"},
+    {"nome": "Santiago", "aeroportos": ["SCL"], "pais": "Chile", "grupo": "América do Sul", "outros_nomes": ["Santiago de Chile"]}
+  ],
+  "max_consultas_extras": 90,
+  "limite_painel": 500,
+  "limite_email": 300,
+  "max_escalas": 1,
+  "hora_resumo": 7,
+  "horarios_coleta": ["06:50", "12:50", "18:50"],
+  "pausa_segundos": [1.0, 2.5]
+}
