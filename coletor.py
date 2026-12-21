@@ -2,8 +2,9 @@
 """
 Voos saindo de Ribeirão Preto (RAO): busca no Google Voos, painel e alertas por e-mail.
 
-Para cada dia das próximas 4 semanas, faz uma busca "Explorar" do Google Voos para cada
-região de config.json (Brasil e América do Sul). Cada busca devolve dezenas de destinos com
+Primeiro busca, rota por rota, as datas dos focos de config.json (ex.: João Pessoa de 15 a
+31/03). Depois, para cada um dos próximos dias_a_frente dias, faz uma busca "Explorar" do
+Google Voos para cada região de config.json (Brasil). Cada busca devolve dezenas de destinos com
 o menor preço do dia; ficam só os destinos listados em config.json. O destino da lista que
 o Explorar não trouxer numa data é buscado direto, rota por rota (até max_consultas_extras),
 revezando entre as execuções os pares data × destino buscados há mais tempo.
@@ -40,7 +41,7 @@ TZ = ZoneInfo(CFG.get("fuso", "America/Sao_Paulo"))
 # Cidades de saída. Cada uma tem os próprios dados em docs/data/<código>/.
 ORIGENS: list[dict] = CFG.get("origens") or [{"codigo": CFG["origem"], "nome": CFG["origem_nome"]}]
 REGIOES: dict[str, str] = CFG["regioes"]  # nome da região -> id do Google (knowledge graph)
-MAX_OBS = 90  # observações guardadas por destino e data (3 por dia x 28 dias = 84)
+MAX_OBS = 90  # observações guardadas por destino e data (3 por dia x 30 dias)
 NOMES_BRASIL = {"brasil", "brazil"}
 PAISES = {"brasil": {"brasil", "brazil"}, "uruguai": {"uruguai", "uruguay"},
           "argentina": {"argentina"}, "chile": {"chile"}, "paraguai": {"paraguai", "paraguay"},
@@ -183,24 +184,42 @@ def buscado_em(data: str, did: str, pasta: Path | None = None) -> str:
 ULTIMA_COLETA: dict = {}  # números da última coleta, mostrados no painel
 
 
-def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
+def pares_foco(hoje: dt.date) -> list[tuple[str, dict]]:
+    """Pares data × destino dos focos (ex.: João Pessoa de 15 a 31/03), a partir de hoje."""
+    pares = []
+    for f in CFG.get("focos", []):
+        dest = next((d for d in DESTINOS if d["id"] == f["destino"]), None)
+        if not dest:
+            continue
+        dia = max(dt.date.fromisoformat(f["inicio"]), hoje)
+        fim = dt.date.fromisoformat(f["fim"])
+        while dia <= fim:
+            pares.append((dia.isoformat(), dest))
+            dia += dt.timedelta(days=1)
+    return pares
+
+
+def coletar(datas: list[str], foco: list[tuple[str, dict]] | None = None
+            ) -> tuple[list[dict], list[dict], dict[str, set]]:
     """Busca as datas e devolve (achados, falhas, buscados = {data: {ids buscados}}).
 
     O Google recusa boa parte das consultas vindas do GitHub, e recusa por fases. Por isso:
+    0º os focos (ex.: João Pessoa em março), rota por rota, todas as datas em toda execução;
     1º o Explorar (uma consulta por data e região traz vários destinos de uma vez), até
        explorar_fracao do prazo ou 20 recusas seguidas;
     2º a busca direta, rota por rota, começando pelos pares data × destino buscados há mais
-       tempo, para que as execuções do dia se revezem e cubram as 4 semanas. A cada 8
-       recusas seguidas, uma pausa de 60 s; depois de 4 pausas sem nenhum acerto, para.
-    Cada par é marcado como buscado só quando a consulta funcionou: preço de destino cuja
-    consulta foi recusada continua valendo, e não aparece riscado como se tivesse sumido.
-    Tudo dentro de tempo_max_min, para caber no limite do GitHub.
+       tempo, para que as execuções do dia se revezem e cubram os próximos dias.
+    Na busca direta, a cada 8 recusas seguidas há uma pausa de 60 s; depois de 4 pausas sem
+    nenhum acerto, ela para. Cada par é marcado como buscado só quando a consulta funcionou:
+    preço de destino cuja consulta foi recusada continua valendo, e não aparece riscado como
+    se tivesse sumido. Tudo dentro de tempo_max_min, para caber no limite do GitHub.
     """
     inicio = time.monotonic()
     prazo = CFG.get("tempo_max_min", 38) * 60
     decorrido = lambda: time.monotonic() - inicio  # noqa: E731
     achados: dict[tuple, dict] = {}
     buscados: dict[str, set] = {}
+    foco = foco or []
 
     def guardar(x: dict):
         k = (x["data"], x["id"])
@@ -209,6 +228,49 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
 
     def marcar(data: str, ids):
         buscados.setdefault(data, set()).update(ids)
+
+    def direta(pares, limite: float, pular_vazios: bool) -> tuple[int, int]:
+        """Busca rota por rota; devolve (consultas feitas, consultas com preço)."""
+        feitas = com_preco = erros = pausas = 0
+        vazios: dict[str, int] = {}
+        for data, d in pares:
+            if feitas >= limite or decorrido() > prazo:
+                break
+            if pular_vazios and vazios.get(d["id"], 0) >= 8:  # 8 buscas seguidas sem voo
+                continue
+            feitas += 1
+            try:
+                x = buscar_rota(data, d)
+            except Exception as e:  # noqa: BLE001
+                erros += 1
+                log(f"Busca direta falhou {data} {d['nome']}: {str(e)[:120]}")
+                if erros >= 8:
+                    pausas += 1
+                    if pausas > 4:
+                        log("Busca direta recusada em todas as tentativas; parando.")
+                        break
+                    log(f"8 recusas seguidas; pausa de 60 s ({pausas}/4)")
+                    time.sleep(60)
+                    erros = 0
+                else:
+                    pausa()
+                continue
+            erros = pausas = 0
+            marcar(data, [d["id"]])
+            if x:
+                guardar(x)
+                com_preco += 1
+                vazios[d["id"]] = 0
+            else:
+                vazios[d["id"]] = vazios.get(d["id"], 0) + 1
+            pausa()
+        return feitas, com_preco
+
+    # 0. Focos: todas as datas, toda execução (são poucas e são as que mais importam)
+    feitas_foco, com_preco_foco = direta(foco, float("inf"), pular_vazios=False)
+    foco_ok = sum(1 for data, d in foco if d["id"] in buscados.get(data, ()))
+    if foco:
+        log(f"Focos: {foco_ok} de {len(foco)} datas conferidas, {com_preco_foco} com preço")
 
     # 1. Explorar
     ordem_datas = sorted(datas, key=lambda d: (min(buscado_em(d, x["id"]) for x in DESTINOS), random.random()))
@@ -233,51 +295,19 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
                 log("Explorar recusado 20 vezes seguidas; seguindo com a busca direta.")
                 break
         pausa()
-    log(f"Explorar: {ok_explorar} consultas com resultado, {len(buscados)} de {len(datas)} datas "
-        f"em {int(decorrido())} s")
+    log(f"Explorar: {ok_explorar} consultas com resultado, {sum(1 for d in datas if d in buscados)} de "
+        f"{len(datas)} datas em {int(decorrido())} s")
 
     # 2. Busca direta, rota por rota, para o que faltou
     pares = [(data, d) for data in datas for d in DESTINOS if d["id"] not in buscados.get(data, ())]
     # Mais antigos primeiro; entre os empatados (ex.: nunca buscados), ordem aleatória, para que
     # um destino sem voo nos primeiros dias não seja dado como "sem voo" na execução inteira.
     pares.sort(key=lambda p: (buscado_em(p[0], p[1]["id"]), random.random()))
-    limite = CFG.get("max_consultas_extras", 250)
-    feitas = com_preco = erros = pausas = 0
-    vazios: dict[str, int] = {}
-    for data, d in pares:
-        if feitas >= limite or decorrido() > prazo:
-            break
-        if vazios.get(d["id"], 0) >= 8:  # 8 buscas seguidas sem voo: o destino sai desta execução
-            continue
-        feitas += 1
-        try:
-            x = buscar_rota(data, d)
-        except Exception as e:  # noqa: BLE001
-            erros += 1
-            log(f"Busca direta falhou {data} {d['nome']}: {str(e)[:120]}")
-            if erros >= 8:
-                pausas += 1
-                if pausas > 4:
-                    log("Busca direta recusada em todas as tentativas; parando.")
-                    break
-                log(f"8 recusas seguidas; pausa de 60 s ({pausas}/4)")
-                time.sleep(60)
-                erros = 0
-            else:
-                pausa()
-            continue
-        erros = pausas = 0
-        marcar(data, [d["id"]])
-        if x:
-            guardar(x)
-            com_preco += 1
-            vazios[d["id"]] = 0
-        else:
-            vazios[d["id"]] = vazios.get(d["id"], 0) + 1
-        pausa()
-    pares_ok = sum(len(v) for v in buscados.values())
+    feitas, com_preco = direta(pares, CFG.get("max_consultas_extras", 250), pular_vazios=True)
+    pares_ok = sum(len(buscados.get(d, ())) for d in datas)
     ULTIMA_COLETA.update(pares=pares_ok, total=len(datas) * len(DESTINOS), precos=len(achados),
-                         consultas=feitas + tentou_explorar, segundos=int(decorrido()))
+                         consultas=feitas + tentou_explorar + feitas_foco, segundos=int(decorrido()),
+                         foco={"pares": foco_ok, "total": len(foco)})
     log(f"Busca direta: {feitas} consultas, {com_preco} com preço. Total: {pares_ok} de "
         f"{len(datas) * len(DESTINOS)} pares data × destino buscados em {int(decorrido())} s")
     falhas = [{"data": d} for d in datas if d not in buscados]
@@ -524,26 +554,56 @@ def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo
     quando = agora.strftime("%Y-%m-%dT%H:%M")
     registrar_precos(achados, buscados, quando, pasta / "precos")
     destinos = {d["id"]: {"nome": d["nome"], "pais": d.get("pais", ""), "grupo": d["grupo"]} for d in DESTINOS}
+
+    def celula(doc: dict, k: str, completa=False) -> dict | None:
+        # p = preço atual, i = 1ª busca, q = busca anterior, v = quando foi visto,
+        # ok = apareceu na última vez que o destino foi conferido nessa data,
+        # a = aeroporto do preço atual (para o link de compra); nos focos, c = companhia
+        # e e = conexões
+        x = doc["destinos"].get(k) or {}
+        if not x.get("obs"):
+            return None
+        obs = x["obs"]
+        conf = doc.get("conferidos") or {}
+        c = {"p": obs[-1][1], "i": obs[0][1], "q": obs[-2][1] if len(obs) > 1 else None,
+             "v": obs[-1][0], "ok": obs[-1][0] == conf.get(k, doc.get("ultima_busca")),
+             "a": x.get("aeroporto")}
+        if completa:
+            c.update({"c": x.get("cia"), "e": x.get("escalas")})
+        return c
+
     precos: dict[str, dict] = {}
     for d in dias:
         doc = ler_json(pasta / "precos" / f"{d}.json", None)
         if not doc:
             continue
-        ult = doc.get("ultima_busca")
-        conf = doc.get("conferidos") or {}
-        linha = {}
-        for k, x in doc["destinos"].items():
-            if not x.get("obs") or k not in destinos:
-                continue
-            # p = preço atual, i = 1ª busca, q = busca anterior, v = quando foi visto,
-            # ok = apareceu na última vez que o destino foi conferido nessa data,
-            # a = aeroporto do preço atual (para o link de compra)
-            obs = x["obs"]
-            linha[k] = {"p": obs[-1][1], "i": obs[0][1], "q": obs[-2][1] if len(obs) > 1 else None,
-                        "v": obs[-1][0], "ok": obs[-1][0] == conf.get(k, ult), "a": x.get("aeroporto")}
-        precos[d] = linha
+        precos[d] = {k: c for k in doc["destinos"] if k in destinos and (c := celula(doc, k))}
 
-    # Cobertura: pares data × destino das 4 semanas conferidos nas últimas 24 h
+    # Focos: um destino num período (ex.: João Pessoa de 15 a 31/03), dia a dia
+    focos = []
+    for f in CFG.get("focos", []):
+        if f["destino"] not in destinos:
+            continue
+        dias_f, p_f, conferido, serie = [], {}, "", {}
+        dia = max(dt.date.fromisoformat(f["inicio"]), hoje)
+        while dia <= dt.date.fromisoformat(f["fim"]):
+            iso = dia.isoformat()
+            dias_f.append(iso)
+            doc = ler_json(pasta / "precos" / f"{iso}.json", None)
+            if doc:
+                if (c := celula(doc, f["destino"], completa=True)):
+                    p_f[iso] = c
+                for t, v in (doc["destinos"].get(f["destino"]) or {}).get("obs", []):
+                    serie[t] = min(v, serie.get(t, v))
+                conferido = max(conferido, (doc.get("conferidos") or {}).get(f["destino"], ""))
+            dia += dt.timedelta(days=1)
+        focos.append({"id": f["destino"], "nome": destinos[f["destino"]]["nome"],
+                      "titulo": f.get("titulo", ""), "inicio": f["inicio"], "fim": f["fim"],
+                      "dias": dias_f, "precos": p_f, "conferido": conferido,
+                      # menor preço do período em cada busca, para ver a tendência
+                      "serie": [list(x) for x in sorted(serie.items())[-45:]]})
+
+    # Cobertura: pares data × destino dos próximos dias conferidos nas últimas 24 h
     desde = (agora - dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M")
     frescos = sum(1 for d in dias for x in DESTINOS if buscado_em(d, x["id"], pasta / "precos") >= desde)
 
@@ -563,7 +623,8 @@ def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo
         "limite_email": CFG["limite_email"],
         "horarios_coleta": CFG.get("horarios_coleta", []),
         "dias": dias, "destinos": destinos, "precos": precos,
-        "falhas": falhas, "total_datas": len(dias),
+        "falhas": falhas, "total_datas": len(dias), "focos": focos,
+        "janelas": CFG.get("janelas", [7, 15, 30]),
         "cobertura": {"frescos_24h": frescos, "total": len(dias) * len(DESTINOS)},
         "execucoes": historico,
     }
@@ -608,7 +669,7 @@ def main():
 
     log(f"Buscando {len(datas)} datas x {len(REGIOES)} regiões a partir de {ORIGEM} "
         f"({len(DESTINOS)} destinos na lista)…")
-    achados, falhas, buscados = coletar(datas)
+    achados, falhas, buscados = coletar(datas, pares_foco(hoje))
     log(f"{len(achados)} preços (destino x data); {len(falhas)} datas sem busca")
 
     # Publica sempre, mesmo sem nenhum resultado: o painel mostra como foi cada busca.
