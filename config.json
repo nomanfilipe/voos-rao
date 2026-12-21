@@ -3,10 +3,14 @@
     {"codigo": "RAO", "nome": "Ribeirão Preto"}
   ],
   "fuso": "America/Sao_Paulo",
-  "dias_a_frente": 28,
+  "dias_a_frente": 30,
+  "janelas": [7, 15, 30],
+  "focos": [
+    {"destino": "JPA", "titulo": "João Pessoa em março", "inicio": "2027-03-15", "fim": "2027-03-31"},
+    {"destino": "JOI", "titulo": "Joinville em junho", "inicio": "2027-06-15", "fim": "2027-06-30"}
+  ],
   "regioes": {
-    "Brasil": "/m/015fr",
-    "América do Sul": "/m/06n3y"
+    "Brasil": "/m/015fr"
   },
   "destinos": [
     {"nome": "São Paulo", "aeroportos": ["GRU", "CGH"], "pais": "Brasil", "grupo": "Sudeste"},
@@ -18,6 +22,7 @@
     {"nome": "Curitiba", "aeroportos": ["CWB"], "pais": "Brasil", "grupo": "Sul"},
     {"nome": "Florianópolis", "aeroportos": ["FLN"], "pais": "Brasil", "grupo": "Sul"},
     {"nome": "Porto Alegre", "aeroportos": ["POA"], "pais": "Brasil", "grupo": "Sul"},
+    {"nome": "Joinville", "aeroportos": ["JOI"], "pais": "Brasil", "grupo": "Sul"},
     {"nome": "Brasília", "aeroportos": ["BSB"], "pais": "Brasil", "grupo": "Centro-Oeste"},
     {"nome": "Goiânia", "aeroportos": ["GYN"], "pais": "Brasil", "grupo": "Centro-Oeste"},
     {"nome": "Cuiabá", "aeroportos": ["CGB"], "pais": "Brasil", "grupo": "Centro-Oeste"},
@@ -35,10 +40,7 @@
     {"nome": "Porto Seguro", "aeroportos": ["BPS"], "pais": "Brasil", "grupo": "Nordeste"},
     {"nome": "Ilhéus", "aeroportos": ["IOS"], "pais": "Brasil", "grupo": "Nordeste"},
     {"nome": "Manaus", "aeroportos": ["MAO"], "pais": "Brasil", "grupo": "Norte"},
-    {"nome": "Belém", "aeroportos": ["BEL"], "pais": "Brasil", "grupo": "Norte"},
-    {"nome": "Montevidéu", "aeroportos": ["MVD"], "pais": "Uruguai", "grupo": "América do Sul", "outros_nomes": ["Montevideo"]},
-    {"nome": "Buenos Aires", "aeroportos": ["AEP", "EZE"], "pais": "Argentina", "grupo": "América do Sul"},
-    {"nome": "Santiago", "aeroportos": ["SCL"], "pais": "Chile", "grupo": "América do Sul", "outros_nomes": ["Santiago de Chile"]}
+    {"nome": "Belém", "aeroportos": ["BEL"], "pais": "Brasil", "grupo": "Norte"}
   ],
   "max_consultas_extras": 320,
   "tempo_max_min": 38,
