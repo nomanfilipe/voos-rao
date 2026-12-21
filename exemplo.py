@@ -3,7 +3,7 @@
 Gera dados FICTÍCIOS para ver o painel sem consultar o Google Voos.
 Os destinos vêm de config.json; os preços e companhias daqui são inventados.
 
-Uso: python exemplo.py [pasta_de_saida]   (padrão: docs/data)
+Uso: python exemplo.py [pasta_de_saida]   (padrão: docs/data; uma subpasta por cidade de saída)
 """
 import datetime as dt
 import random
@@ -38,8 +38,11 @@ def gerar(data: dt.date, dias_ate: int, semente: str) -> list[dict]:
     return saida
 
 
+FATOR = {"RAO": 1.0, "IPN": 1.18, "JOI": 1.06}  # saídas diferentes, preços (inventados) diferentes
+
+
 def main():
-    pasta = Path(sys.argv[1]) if len(sys.argv) > 1 else C.DADOS
+    raiz = Path(sys.argv[1]) if len(sys.argv) > 1 else C.RAIZ / "docs" / "data"
     agora = dt.datetime.now(C.TZ).replace(second=0, microsecond=0)
     horarios = [tuple(map(int, h.split(":"))) for h in C.CFG["horarios_coleta"]]
     execucoes = []
@@ -49,22 +52,28 @@ def main():
             t = dt.datetime(dia.year, dia.month, dia.day, hh, mm, tzinfo=C.TZ)
             if t <= agora:
                 execucoes.append(t)
-    for n, t in enumerate(execucoes):
-        datas = [t.date() + dt.timedelta(days=d) for d in range(C.CFG["dias_a_frente"])]
-        isos = [d.isoformat() for d in datas]
-        achados = [x for d in datas for x in gerar(d, (d - t.date()).days, t.isoformat())]
-        total = len(isos) * len(C.DESTINOS)
-        pares = total if n % 4 else int(total * 0.6)  # de vez em quando o Google recusa parte
-        execucao = {"pares": pares, "total": total, "precos": len(achados), "consultas": pares + 20,
-                    "segundos": 1500}
-        if n < len(execucoes) - 1:
-            C.registrar_precos(achados, isos, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
-            hist = C.ler_json(pasta / "execucoes.json", [])
-            C.gravar_json(pasta / "execucoes.json",
-                          (hist + [{"quando": t.strftime("%Y-%m-%dT%H:%M"), **execucao}])[-12:])
-        else:
-            C.publicar(achados, [], isos, t, pasta, exemplo=True, execucao=execucao)
-    print(f"Dados de exemplo gravados em {pasta} ({len(execucoes)} buscas simuladas)")
+    C.gravar_json(raiz / "origens.json", [{"codigo": o["codigo"], "nome": o["nome"]} for o in C.ORIGENS])
+    for o in C.ORIGENS:
+        C.usar_origem(o["codigo"])
+        pasta = raiz / C.ORIGEM
+        for n, t in enumerate(execucoes):
+            datas = [t.date() + dt.timedelta(days=d) for d in range(C.CFG["dias_a_frente"])]
+            isos = [d.isoformat() for d in datas]
+            achados = [x for d in datas for x in gerar(d, (d - t.date()).days, t.isoformat() + C.ORIGEM)]
+            for x in achados:
+                x["preco"] = int(x["preco"] * FATOR.get(C.ORIGEM, 1.1))
+            total = len(isos) * len(C.DESTINOS)
+            pares = total if n % 4 else int(total * 0.6)  # de vez em quando o Google recusa parte
+            execucao = {"pares": pares, "total": total, "precos": len(achados), "consultas": pares + 20,
+                        "segundos": 1500}
+            if n < len(execucoes) - 1:
+                C.registrar_precos(achados, isos, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
+                hist = C.ler_json(pasta / "execucoes.json", [])
+                C.gravar_json(pasta / "execucoes.json",
+                              (hist + [{"quando": t.strftime("%Y-%m-%dT%H:%M"), **execucao}])[-12:])
+            else:
+                C.publicar(achados, [], isos, t, pasta, exemplo=True, execucao=execucao)
+    print(f"Dados de exemplo gravados em {raiz} ({len(C.ORIGENS)} saídas, {len(execucoes)} buscas simuladas)")
 
 
 if __name__ == "__main__":
