@@ -16,15 +16,16 @@ import coletor as C
 BASE = {"GRU": 330, "VCP": 300, "GIG": 420, "CNF": 380, "VIX": 470, "CWB": 450, "FLN": 520, "POA": 560,
         "BSB": 440, "GYN": 430, "CGB": 600, "CGR": 520, "MAO": 900, "BEL": 850,
         "SSA": 560, "AJU": 600, "MCZ": 610, "REC": 620, "JPA": 640, "NAT": 650, "FOR": 680,
-        "JJD": 900, "SLZ": 740, "THE": 720, "BPS": 540, "IOS": 600, "IPN": 520,
-        "MVD": 1050, "AEP": 980, "SCL": 1100}
+        "JJD": 900, "SLZ": 740, "THE": 720, "BPS": 540, "IOS": 600, "IPN": 520, "JOI": 480}
 CIAS = ["GOL", "LATAM", "Azul"]
 
 
-def gerar(data: dt.date, dias_ate: int, semente: str) -> list[dict]:
+def gerar(data: dt.date, dias_ate: int, semente: str, so: str | None = None) -> list[dict]:
     iso = data.isoformat()
     saida = []
     for d in C.DESTINOS:
+        if so and d["id"] != so:
+            continue
         aero = d["id"]
         fixo = random.Random(f"{iso}{aero}")
         if fixo.random() < 0.06:  # sem voo nesse dia
@@ -62,6 +63,11 @@ def main():
             datas = [t.date() + dt.timedelta(days=d) for d in range(C.CFG["dias_a_frente"])]
             isos = [d.isoformat() for d in datas]
             achados = [x for d in datas for x in gerar(d, (d - t.date()).days, t.isoformat() + C.ORIGEM)]
+            buscados = {iso: {d["id"] for d in C.DESTINOS} for iso in isos}
+            for data, dest in C.pares_foco(t.date()):  # focos: um destino, todas as datas
+                d = dt.date.fromisoformat(data)
+                achados += gerar(d, (d - t.date()).days, t.isoformat() + C.ORIGEM, so=dest["id"])
+                buscados.setdefault(data, set()).add(dest["id"])
             for x in achados:
                 x["preco"] = int(x["preco"] * FATOR.get(C.ORIGEM, 1.1))
             total = len(isos) * len(C.DESTINOS)
@@ -69,12 +75,13 @@ def main():
             execucao = {"pares": pares, "total": total, "precos": len(achados), "consultas": pares + 20,
                         "segundos": 1500}
             if n < len(execucoes) - 1:
-                C.registrar_precos(achados, isos, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
+                C.registrar_precos(achados, buscados, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
                 hist = C.ler_json(pasta / "execucoes.json", [])
                 C.gravar_json(pasta / "execucoes.json",
                               (hist + [{"quando": t.strftime("%Y-%m-%dT%H:%M"), **execucao}])[-12:])
             else:
-                C.publicar(achados, [], isos, t, pasta, exemplo=True, execucao=execucao)
+                C.publicar(achados, [], buscados, t, pasta, exemplo=True,
+                           execucao={**execucao, "foco": {"pares": 33, "total": 33}})
     print(f"Dados de exemplo gravados em {raiz} ({len(C.ORIGENS)} saídas, {len(execucoes)} buscas simuladas)")
 
 
