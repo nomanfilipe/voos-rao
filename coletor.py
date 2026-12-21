@@ -229,12 +229,13 @@ def coletar(datas: list[str], foco: list[tuple[str, dict]] | None = None
     def marcar(data: str, ids):
         buscados.setdefault(data, set()).update(ids)
 
-    def direta(pares, limite: float, pular_vazios: bool) -> tuple[int, int]:
-        """Busca rota por rota; devolve (consultas feitas, consultas com preço)."""
+    def direta(pares, limite: float, pular_vazios: bool, ate: float | None = None) -> tuple[int, int]:
+        """Busca rota por rota até `ate` segundos; devolve (consultas feitas, consultas com preço)."""
+        ate = prazo if ate is None else ate
         feitas = com_preco = erros = pausas = 0
         vazios: dict[str, int] = {}
         for data, d in pares:
-            if feitas >= limite or decorrido() > prazo:
+            if feitas >= limite or decorrido() > ate:
                 break
             if pular_vazios and vazios.get(d["id"], 0) >= 8:  # 8 buscas seguidas sem voo
                 continue
@@ -303,7 +304,19 @@ def coletar(datas: list[str], foco: list[tuple[str, dict]] | None = None
     # Mais antigos primeiro; entre os empatados (ex.: nunca buscados), ordem aleatória, para que
     # um destino sem voo nos primeiros dias não seja dado como "sem voo" na execução inteira.
     pares.sort(key=lambda p: (buscado_em(p[0], p[1]["id"]), random.random()))
-    feitas, com_preco = direta(pares, CFG.get("max_consultas_extras", 250), pular_vazios=True)
+    falta_foco = lambda: [(dt_, x) for dt_, x in foco if x["id"] not in buscados.get(dt_, ())]  # noqa: E731
+    # Se algum foco foi recusado, guarda os últimos 5 minutos para tentar de novo no fim:
+    # o Google recusa por fases, e o mesmo pedido costuma passar minutos depois.
+    reserva = 300 if falta_foco() else 0
+    feitas, com_preco = direta(pares, CFG.get("max_consultas_extras", 250), pular_vazios=True,
+                               ate=prazo - reserva)
+
+    # 3. Focos que o Google recusou no começo: mais uma tentativa
+    if falta_foco():
+        f2, c2 = direta(falta_foco(), float("inf"), pular_vazios=False)
+        feitas_foco += f2
+        foco_ok = sum(1 for data, d in foco if d["id"] in buscados.get(data, ()))
+        log(f"Focos, 2ª tentativa: {foco_ok} de {len(foco)} datas conferidas, {c2} com preço")
     pares_ok = sum(len(buscados.get(d, ())) for d in datas)
     ULTIMA_COLETA.update(pares=pares_ok, total=len(datas) * len(DESTINOS), precos=len(achados),
                          consultas=feitas + tentou_explorar + feitas_foco, segundos=int(decorrido()),
