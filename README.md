@@ -4,8 +4,9 @@ Busca no Google Voos, 3 vezes por dia, as passagens que saem de RAO para uma lis
 
 **Destinos:** Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Ipatinga, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json`.
 
-- **Buscas:** 06:50, 12:50 e 18:50 (horário de Brasília), cobrindo as próximas 4 semanas. Cada busca leva uns 5 minutos.
-- **Painel:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por Nordeste, Minas Gerais ou América do Sul, procurar um destino e ver só o que está abaixo de R$ 500.
+- **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília), cobrindo as próximas 4 semanas. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
+- **Painel:** https://voos.filipenoman.com.br/
+- **O que o painel mostra:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por Nordeste, Minas Gerais ou América do Sul, procurar um destino e ver só o que está abaixo de R$ 500.
 - **E-mail:** resumo todo dia por volta das 7h, com o mais barato de cada semana; e, a cada busca, aviso quando aparecer passagem **abaixo de R$ 300** para qualquer destino (a mesma passagem não é avisada de novo, a não ser que o preço caia).
 
 Tudo roda de graça no GitHub (Actions + Pages). Não precisa de servidor.
@@ -25,7 +26,7 @@ Tudo roda de graça no GitHub (Actions + Pages). Não precisa de servidor.
 
    Outro provedor de e-mail: em *Variables* crie `EMAIL_SMTP_HOST` e `EMAIL_SMTP_PORTA` (ex.: `smtp.office365.com` e `587`).
 5. **Ative o painel:** *Settings → Pages → Source: GitHub Actions*.
-6. **Teste:** *Actions → Voos RAO → Run workflow*, marque "Enviar o e-mail de resumo agora" e rode. Leva uns 5 minutos. O painel fica em `https://SEU-USUARIO.github.io/voos-rao/`.
+6. **Teste:** *Actions → Voos RAO → Run workflow*, marque "Enviar o e-mail de resumo agora" e rode. Leva até uns 40 minutos. O painel fica em `https://SEU-USUARIO.github.io/voos-rao/`.
 
 Daí em diante roda sozinho nos três horários.
 
@@ -35,7 +36,9 @@ Em `config.json`:
 
 - `destinos`: a lista de destinos. Cada um tem nome, aeroportos (código IATA; Buenos Aires tem dois), país e grupo (usado no filtro do painel). Para incluir uma cidade, copie uma linha e troque os dados; `outros_nomes` ajuda quando o Google escreve o nome de outro jeito.
 - `regioes`: as regiões do Explorar, com o identificador do Google. Brasil (`/m/015fr`) e América do Sul (`/m/06n3y`) cobrem a lista atual.
-- `max_consultas_extras` (90): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
+- `max_consultas_extras` (250): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
+- `tempo_max_min` (38): tempo máximo de busca por execução. O workflow corta em 50 minutos; deixe uma folga de uns 10.
+- `explorar_fracao` (0.5): parte desse tempo que pode ir para o Explorar antes da busca direta.
 - `dias_a_frente` (28): quantos dias cada busca cobre. 28 = 4 semanas; cada dia a mais soma 2 consultas.
 - `limite_painel` (500) e `limite_email` (300): os limites em reais.
 - `max_escalas` (1): 0 para só voos diretos, 2 para aceitar até 2 conexões (aparecem mais cidades pequenas).
@@ -45,10 +48,10 @@ Para mudar os horários, edite a linha `cron` em `.github/workflows/voos-rao.yml
 ## Como funciona
 
 - **Fonte:** a busca *Explorar* do Google Voos, pela biblioteca `flights` (fli). Uma consulta "de RAO para o Brasil" numa data devolve dezenas de cidades, cada uma com o menor preço do dia; ficam só as da lista. Por dia de voo são 2 consultas (Brasil e América do Sul), então as 4 semanas custam 56 consultas por busca.
-- **Busca direta:** se um destino da lista não veio no Explorar numa data, o coletor busca a rota RAO → destino direto, até `max_consultas_extras` por execução. Um destino que fica 5 datas seguidas sem voo é pulado no resto daquela execução.
-- **Histórico de preços:** cada busca grava o preço de cada destino em `docs/data/precos/AAAA-MM-DD.json` (um arquivo por data de voo). O painel lê esse histórico: o preço atual, o da 1ª busca (para o ▲▼) e se o preço apareceu na última busca daquela data (se não apareceu, ele fica riscado).
+- **Busca direta:** o que o Explorar não trouxe é buscado rota por rota (RAO → destino numa data), até `max_consultas_extras` por execução, começando pelos pares data × destino conferidos há mais tempo. Assim as 3 execuções do dia se revezam e cobrem as 4 semanas mesmo quando o Google recusa boa parte das consultas. Um destino com 5 buscas seguidas sem voo é pulado no resto daquela execução.
+- **Histórico de preços:** cada busca grava o preço de cada destino em `docs/data/precos/AAAA-MM-DD.json` (um arquivo por data de voo). O painel lê esse histórico: o preço atual, o da 1ª busca (para o ▲▼) e se o voo ainda apareceu da última vez que o destino foi conferido naquela data (se sumiu, o preço fica riscado). Consulta recusada pelo Google não conta como conferida: o preço anterior continua valendo.
 - **E-mails já enviados:** ficam em `estado/estado.json`, para não repetir aviso.
-- **Falhas:** o Google recusa parte das consultas do Explorar de vez em quando. A biblioteca tenta de novo, e o coletor ainda refaz no fim da busca o que falhou. Se nada funcionar, você recebe um e-mail avisando.
+- **Falhas:** o Google recusa boa parte das consultas que saem do GitHub, e recusa por fases. A cada 8 recusas seguidas o coletor espera 60 segundos e continua; depois de 4 esperas sem nenhum acerto, para e deixa o resto para a próxima execução. Se nada funcionar, você recebe um e-mail avisando (uma vez por dia).
 
 ## Limitações
 
