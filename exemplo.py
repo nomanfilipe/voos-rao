@@ -13,7 +13,9 @@ from pathlib import Path
 import coletor as C
 
 # Preço base inventado de cada destino de config.json (em reais).
-BASE = {"SSA": 560, "AJU": 600, "MCZ": 610, "REC": 620, "JPA": 640, "NAT": 650, "FOR": 680,
+BASE = {"GRU": 330, "VCP": 300, "GIG": 420, "CNF": 380, "VIX": 470, "CWB": 450, "FLN": 520, "POA": 560,
+        "BSB": 440, "GYN": 430, "CGB": 600, "CGR": 520, "MAO": 900, "BEL": 850,
+        "SSA": 560, "AJU": 600, "MCZ": 610, "REC": 620, "JPA": 640, "NAT": 650, "FOR": 680,
         "JJD": 900, "SLZ": 740, "THE": 720, "BPS": 540, "IOS": 600, "IPN": 520,
         "MVD": 1050, "AEP": 980, "SCL": 1100}
 CIAS = ["GOL", "LATAM", "Azul"]
