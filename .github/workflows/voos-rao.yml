@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         # Cidades de saída: as mesmas de "origens" em config.json.
-        origem: [RAO, IPN, JOI]
+        origem: [RAO]
     steps:
       - {uses: actions/checkout@v4, with: {ref: main}}
 
