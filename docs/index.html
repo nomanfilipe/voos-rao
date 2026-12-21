@@ -112,7 +112,7 @@ function cabecalho(){
   $('#sub').textContent=`Só ida · 1 adulto · econômica · ${Object.keys(D.destinos).length} destinos · atualizado ${quando(D.gerado_em)} · buscas às ${t.join(', ')}`;
   let f='';
   if(D.exemplo) f+=`<div class="faixa exemplo"><b>Dados de exemplo, fictícios.</b> A primeira busca real no Google Voos substitui estes números.</div>`;
-  if(D.falhas&&D.falhas.length) f+=`<div class="faixa falha">${D.falhas.length} de ${D.total_consultas} consultas falharam nesta busca; alguns preços podem estar desatualizados.</div>`;
+  if(D.falhas&&D.falhas.length) f+=`<div class="faixa falha">${D.falhas.length} de ${D.total_datas||D.dias.length} datas não foram buscadas desta vez (o Google recusou parte das consultas); elas mostram o preço da última busca que funcionou e entram nas próximas.</div>`;
   $('#faixas').innerHTML=f;
   $('#rotulo500').textContent=`Só até ${brl(D.limite_painel)}`;
   $('#legenda').innerHTML=`<span><i style="background:var(--verde-bg);border:1px solid var(--verde)"></i>abaixo de ${brl(D.limite_painel)}</span><span><i style="background:var(--quente-bg);border:1px solid var(--quente)"></i>abaixo de ${brl(D.limite_email)} (dispara e-mail)</span><span><b class="desce">▼</b> caiu / <b class="sobe">▲</b> subiu desde a 1ª busca</span>`;
