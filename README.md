@@ -2,11 +2,11 @@
 
 Busca no Google Voos, 3 vezes por dia, as passagens que saem de Ribeirão Preto (RAO) para uma lista de destinos, com o preço por pessoa (só ida, 1 adulto, econômica). Publica um painel com os preços, o status das buscas e os alertas.
 
-**Destinos:** Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Ipatinga, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json`. Dá para ter mais de uma cidade de saída (veja `origens` em Ajustes); com mais de uma, o painel mostra um seletor no topo.
+**Destinos (30):** São Paulo (Guarulhos e Congonhas), Campinas, Rio de Janeiro (Galeão e Santos Dumont), Belo Horizonte (Confins e Pampulha), Vitória, Ipatinga, Curitiba, Florianópolis, Porto Alegre, Brasília, Goiânia, Cuiabá, Campo Grande, Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Manaus, Belém, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json`. Dá para ter mais de uma cidade de saída (veja `origens` em Ajustes); com mais de uma, o painel mostra um seletor no topo.
 
 - **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília), cobrindo as próximas 4 semanas. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
 - **Painel:** https://voos.filipenoman.com.br/
-- **O que o painel mostra:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por Nordeste, Minas Gerais ou América do Sul, procurar um destino e ver só o que está abaixo de R$ 500.
+- **O que o painel mostra:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por região (Sudeste, Sul, Centro-Oeste, Nordeste, Norte, América do Sul), procurar um destino e ver só o que está abaixo de R$ 500.
 - **Status e alertas no topo do painel:** se a última busca deu certo, quantos destinos × datas foram conferidos, as últimas buscas e a próxima; as passagens **abaixo de R$ 300**; os preços que caíram na última busca; e as opções abaixo de R$ 500 nos próximos 7 dias. Ao abrir o painel, um aviso aparece quando surge passagem nova abaixo de R$ 300 desde a sua última visita.
 - **E-mail:** desligado. Dá para ligar em `config.json` (`"email": true`), com os segredos do passo 4.
 
@@ -38,7 +38,7 @@ Em `config.json`:
 - `origens`: as cidades de saída (código IATA e nome). Para incluir outra, acrescente aqui e também na linha `origem: [RAO]` de `.github/workflows/voos-rao.yml` (ex.: `[RAO, JOI]`); cada uma busca num computador separado do GitHub, ao mesmo tempo. Aeroportos pequenos podem não funcionar: em Ipatinga (IPN), por exemplo, o Google só mostra os voos depois que a página carrega no navegador, e a busca automática volta vazia.
 - `destinos`: a lista de destinos. Cada um tem nome, aeroportos (código IATA; Buenos Aires tem dois), país e grupo (usado no filtro do painel). Para incluir uma cidade, copie uma linha e troque os dados; `outros_nomes` ajuda quando o Google escreve o nome de outro jeito.
 - `regioes`: as regiões do Explorar, com o identificador do Google. Brasil (`/m/015fr`) e América do Sul (`/m/06n3y`) cobrem a lista atual.
-- `max_consultas_extras` (250): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
+- `max_consultas_extras` (320): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
 - `tempo_max_min` (38): tempo máximo de busca por execução. O workflow corta em 50 minutos; deixe uma folga de uns 10.
 - `explorar_fracao` (0.5): parte desse tempo que pode ir para o Explorar antes da busca direta.
 - `dias_a_frente` (28): quantos dias cada busca cobre. 28 = 4 semanas; cada dia a mais soma 2 consultas.
