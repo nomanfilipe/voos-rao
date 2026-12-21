@@ -238,14 +238,16 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
 
     # 2. Busca direta, rota por rota, para o que faltou
     pares = [(data, d) for data in datas for d in DESTINOS if d["id"] not in buscados.get(data, ())]
-    pares.sort(key=lambda p: (buscado_em(p[0], p[1]["id"]), p[0]))
+    # Mais antigos primeiro; entre os empatados (ex.: nunca buscados), ordem aleatória, para que
+    # um destino sem voo nos primeiros dias não seja dado como "sem voo" na execução inteira.
+    pares.sort(key=lambda p: (buscado_em(p[0], p[1]["id"]), random.random()))
     limite = CFG.get("max_consultas_extras", 250)
     feitas = com_preco = erros = pausas = 0
     vazios: dict[str, int] = {}
     for data, d in pares:
         if feitas >= limite or decorrido() > prazo:
             break
-        if vazios.get(d["id"], 0) >= 5:  # 5 buscas sem voo: o destino sai desta execução
+        if vazios.get(d["id"], 0) >= 8:  # 8 buscas seguidas sem voo: o destino sai desta execução
             continue
         feitas += 1
         try:
