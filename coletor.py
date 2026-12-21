@@ -152,11 +152,15 @@ def buscar_rota(data: str, dest: dict) -> dict | None:
     }
 
 
-def buscado_em(data: str, did: str) -> str:
-    """Quando o par data × destino foi buscado com sucesso pela última vez ("" se nunca)."""
-    doc = ler_json(DADOS / "precos" / f"{data}.json", None) or {}
-    x = doc.get("destinos", {}).get(did) or {}
-    return x.get("buscado") or doc.get("ultima_busca") or ""
+def buscado_em(data: str, did: str, pasta: Path | None = None) -> str:
+    """Quando o par data × destino foi conferido com sucesso pela última vez ("" se nunca)."""
+    doc = ler_json((pasta or DADOS / "precos") / f"{data}.json", None) or {}
+    if "conferidos" in doc:
+        return doc["conferidos"].get(did, "")
+    return doc.get("ultima_busca") or ""  # arquivo antigo: a data inteira era buscada de uma vez
+
+
+ULTIMA_COLETA: dict = {}  # números da última coleta, mostrados no painel
 
 
 def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
@@ -189,10 +193,11 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
     # 1. Explorar
     ordem_datas = sorted(datas, key=lambda d: (min(buscado_em(d, x["id"]) for x in DESTINOS), random.random()))
     pendentes = [(d, nome, rid) for d in ordem_datas for nome, rid in REGIOES.items()]
-    seguidas = ok_explorar = 0
+    seguidas = ok_explorar = tentou_explorar = 0
     for data, nome, rid in pendentes:
         if decorrido() > prazo * CFG.get("explorar_fracao", 0.5):
             break
+        tentou_explorar += 1
         try:
             for x in explorar(data, rid):
                 d = casar(x)
@@ -249,6 +254,8 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
             vazios[d["id"]] = vazios.get(d["id"], 0) + 1
         pausa()
     pares_ok = sum(len(v) for v in buscados.values())
+    ULTIMA_COLETA.update(pares=pares_ok, total=len(datas) * len(DESTINOS), precos=len(achados),
+                         consultas=feitas + tentou_explorar, segundos=int(decorrido()))
     log(f"Busca direta: {feitas} consultas, {com_preco} com preço. Total: {pares_ok} de "
         f"{len(datas) * len(DESTINOS)} pares data × destino buscados em {int(decorrido())} s")
     falhas = [{"data": d} for d in datas if d not in buscados]
@@ -268,17 +275,18 @@ def adicionar_obs(obs: list, quando: str, preco: int):
 def registrar_precos(achados: list[dict], buscados: dict[str, set], quando: str, pasta: Path):
     """Grava, por data de voo, o preço de cada destino nesta busca.
 
-    buscados = {data: {ids}}: os pares cuja consulta funcionou (com ou sem voo). Cada destino
-    guarda em "buscado" quando foi conferido pela última vez; o preço só aparece riscado se
+    buscados = {data: {ids}}: os pares cuja consulta funcionou (com ou sem voo). "conferidos"
+    guarda quando cada destino foi conferido pela última vez; o preço só aparece riscado se
     o destino foi conferido depois do último preço visto e o voo não apareceu.
     """
+    if not isinstance(buscados, dict):  # lista de datas: todos os destinos delas foram buscados
+        buscados = {d: {x["id"] for x in DESTINOS} for d in buscados}
     pasta.mkdir(parents=True, exist_ok=True)
     for data, ids in buscados.items():
         arq = pasta / f"{data}.json"
-        doc = ler_json(arq, None) or {"data": data, "destinos": {}}
-        # Arquivos antigos não têm "buscado": vale a última busca da data.
-        for d in doc["destinos"].values():
-            d.setdefault("buscado", doc.get("ultima_busca"))
+        doc = ler_json(arq, None) or {"data": data, "destinos": {}, "conferidos": {}}
+        if "conferidos" not in doc:  # arquivo antigo: a data inteira era buscada de uma vez
+            doc["conferidos"] = {k: doc.get("ultima_busca") for k in doc["destinos"]}
         for x in achados:
             if x["data"] != data:
                 continue
@@ -287,8 +295,7 @@ def registrar_precos(achados: list[dict], buscados: dict[str, set], quando: str,
                      cia=x["cia"], escalas=x["escalas"])
             adicionar_obs(d["obs"], quando, x["preco"])
         for did in ids:
-            if did in doc["destinos"]:
-                doc["destinos"][did]["buscado"] = quando
+            doc["conferidos"][did] = quando
         doc["ultima_busca"] = quando
         gravar_json(arq, doc)
     if buscados:
@@ -483,13 +490,16 @@ def gravar_json(arq: Path, obj):
     arq.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo=False) -> dict:
-    """Grava o histórico desta busca e monta o latest.json que o painel lê."""
+def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo=False,
+             execucao: dict | None = None) -> dict:
+    """Grava o histórico desta busca e monta o latest.json que o painel lê.
+
+    execucao: números desta busca (pares conferidos, preços, consultas), guardados em
+    execucoes.json para o painel mostrar como foram as últimas buscas.
+    """
     hoje = agora.date()
     dias = [(hoje + dt.timedelta(days=d)).isoformat() for d in range(CFG["dias_a_frente"])]
     quando = agora.strftime("%Y-%m-%dT%H:%M")
-    if not isinstance(buscados, dict):  # lista de datas: todos os destinos delas foram buscados
-        buscados = {d: {x["id"] for x in DESTINOS} for d in buscados}
     registrar_precos(achados, buscados, quando, pasta / "precos")
     destinos = {d["id"]: {"nome": d["nome"], "pais": d.get("pais", ""), "grupo": d["grupo"]} for d in DESTINOS}
     precos: dict[str, dict] = {}
@@ -498,24 +508,41 @@ def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo
         if not doc:
             continue
         ult = doc.get("ultima_busca")
+        conf = doc.get("conferidos") or {}
         linha = {}
         for k, x in doc["destinos"].items():
             if not x.get("obs") or k not in destinos:
                 continue
-            # p = preço atual, i = 1ª busca, v = quando foi visto, ok = apareceu na última vez que
-            # o destino foi conferido nessa data, a = aeroporto do preço atual (para o link de compra)
-            linha[k] = {"p": x["obs"][-1][1], "i": x["obs"][0][1], "v": x["obs"][-1][0],
-                        "ok": x["obs"][-1][0] == (x.get("buscado") or ult), "a": x.get("aeroporto")}
+            # p = preço atual, i = 1ª busca, q = busca anterior, v = quando foi visto,
+            # ok = apareceu na última vez que o destino foi conferido nessa data,
+            # a = aeroporto do preço atual (para o link de compra)
+            obs = x["obs"]
+            linha[k] = {"p": obs[-1][1], "i": obs[0][1], "q": obs[-2][1] if len(obs) > 1 else None,
+                        "v": obs[-1][0], "ok": obs[-1][0] == conf.get(k, ult), "a": x.get("aeroporto")}
         precos[d] = linha
+
+    # Cobertura: pares data × destino das 4 semanas conferidos nas últimas 24 h
+    desde = (agora - dt.timedelta(hours=24)).strftime("%Y-%m-%dT%H:%M")
+    frescos = sum(1 for d in dias for x in DESTINOS if buscado_em(d, x["id"], pasta / "precos") >= desde)
+
+    historico = ler_json(pasta / "execucoes.json", [])
+    if execucao is not None:
+        historico = [h for h in historico if h.get("quando") != quando] + [{"quando": quando, **execucao}]
+        historico = historico[-12:]
+        gravar_json(pasta / "execucoes.json", historico)
+
     painel = {
         "gerado_em": quando, "hoje": hoje.isoformat(), "exemplo": exemplo,
         "fonte": "Dados de exemplo (fictícios)" if exemplo else "Google Voos",
         "origem": ORIGEM, "origem_nome": CFG["origem_nome"],
         "grupos": list(dict.fromkeys(d["grupo"] for d in DESTINOS)),
-        "limite_painel": CFG["limite_painel"], "limite_email": CFG["limite_email"],
+        "limite_painel": CFG["limite_painel"], "limite_alerta": CFG["limite_email"],
+        "limite_email": CFG["limite_email"],
         "horarios_coleta": CFG.get("horarios_coleta", []),
         "dias": dias, "destinos": destinos, "precos": precos,
         "falhas": falhas, "total_datas": len(dias),
+        "cobertura": {"frescos_24h": frescos, "total": len(dias) * len(DESTINOS)},
+        "execucoes": historico,
     }
     gravar_json(pasta / "latest.json", painel)
     return painel
@@ -539,24 +566,15 @@ def main():
     achados, falhas, buscados = coletar(datas)
     log(f"{len(achados)} preços (destino x data); {len(falhas)} datas sem busca")
 
-    if not achados:
-        if not args.sem_email and estado.get("falha_avisada_em") != hoje.isoformat():
-            enviar_email(f"Voos RAO: a busca de {agora:%d/%m %H:%M} não trouxe resultados",
-                         "<p>Nenhuma consulta ao Google Voos funcionou nesta execução. "
-                         "Veja o log em Actions no GitHub.</p>",
-                         "Nenhuma consulta ao Google Voos funcionou nesta execução. Veja o log no GitHub Actions.")
-            estado["falha_avisada_em"] = hoje.isoformat()
-        gravar_json(ESTADO, estado)
-        sys.exit(2)
+    # Publica sempre, mesmo sem nenhum resultado: o painel mostra como foi cada busca.
+    painel = publicar(achados, falhas, buscados, agora, DADOS, execucao=dict(ULTIMA_COLETA))
 
-    painel = publicar(achados, falhas, buscados, agora, DADOS)
-
-    estado["avisados"] = {k: v for k, v in estado.get("avisados", {}).items() if k[:10] >= hoje.isoformat()}
-    ofertas = novas_ofertas(achados, estado)
-    resumo_devido = args.forcar_resumo or (
-        agora.hour >= CFG.get("hora_resumo", 7) - 1 and estado.get("resumo_em") != hoje.isoformat())
-
-    if not args.sem_email:
+    # E-mail é opcional (config "email": true). Por padrão os alertas ficam só no painel.
+    if CFG.get("email") and not args.sem_email and achados:
+        estado["avisados"] = {k: v for k, v in estado.get("avisados", {}).items() if k[:10] >= hoje.isoformat()}
+        ofertas = novas_ofertas(achados, estado)
+        resumo_devido = args.forcar_resumo or (
+            agora.hour >= CFG.get("hora_resumo", 7) - 1 and estado.get("resumo_em") != hoje.isoformat())
         if resumo_devido:
             if enviar_email(*resumo_email(painel, achados, ofertas)):
                 estado["resumo_em"] = hoje.isoformat()
