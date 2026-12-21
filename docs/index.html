@@ -6,9 +6,9 @@
 <title>Voos saindo de Ribeirão Preto (RAO)</title>
 <style>
 :root{--bg:#f5f6f8;--card:#fff;--txt:#15181c;--sub:#5d6671;--linha:#e2e5e9;
-  --verde:#0d7a3e;--verde-bg:#e1f4e8;--quente:#b3261e;--quente-bg:#fde7e4;--acento:#1f4fd1}
+  --verde:#0d7a3e;--verde-bg:#e1f4e8;--quente:#b3261e;--quente-bg:#fde7e4;--acento:#1f4fd1;--amarelo:#a15c00}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--txt:#e9ebee;--sub:#9ba4ae;--linha:#2a2f37;
-  --verde:#62d394;--verde-bg:#11301f;--quente:#ff8f85;--quente-bg:#3b1613;--acento:#8fb2ff}}
+  --verde:#62d394;--verde-bg:#11301f;--quente:#ff8f85;--quente-bg:#3b1613;--acento:#8fb2ff;--amarelo:#f0b44c}}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt)}
 main{max-width:1100px;margin:0 auto;padding:16px 14px 40px}
@@ -59,6 +59,31 @@ td.nada{color:var(--sub)}
 #ranking th:first-child,#ranking td:first-child{position:static;min-width:0;width:1%;color:var(--sub)}
 #ranking td small.dia{display:block;font-weight:400;color:var(--sub)}
 footer{color:var(--sub);font-size:12px;margin-top:34px}
+.status{display:flex;gap:10px;align-items:flex-start;margin:14px 0 0;padding:12px 14px;background:var(--card);border:1px solid var(--linha);border-radius:12px}
+.status .ponto{width:10px;height:10px;border-radius:50%;margin-top:6px;flex:none;background:var(--verde)}
+.status.parcial .ponto{background:var(--amarelo)} .status.falhou .ponto{background:var(--quente)}
+.status b{font-size:15px}
+.status p{margin:2px 0 0;font-size:13px;color:var(--sub)}
+.hist{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.hist span{font-size:12px;padding:2px 9px;border-radius:999px;border:1px solid var(--linha);color:var(--sub);font-variant-numeric:tabular-nums}
+.hist span.ok b{color:var(--verde)} .hist span.falhou b{color:var(--quente)}
+.destaques{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 0}
+@media (max-width:760px){.destaques{grid-template-columns:1fr}}
+.bloco{background:var(--card);border:1px solid var(--linha);border-radius:12px;padding:12px 14px;scroll-margin-top:12px}
+.bloco.alerta{border-color:var(--quente);background:var(--quente-bg)}
+.bloco h3{font-size:13px;margin:0 0 4px;color:var(--sub);font-weight:600}
+.bloco.alerta h3{color:var(--quente)}
+.bloco ul{list-style:none;margin:0;padding:0}
+.bloco li{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 0;border-top:1px solid var(--linha);font-size:14px}
+.bloco li:first-child{border-top:0}
+.bloco li small{display:block;color:var(--sub);font-size:12px}
+.bloco li a{white-space:nowrap;font-weight:600;text-decoration:none;font-variant-numeric:tabular-nums;text-align:right;color:var(--txt)}
+.bloco li a.sobe{color:var(--quente)} .bloco li a.desce{color:var(--verde)}
+.bloco li a small{font-weight:500;color:var(--acento)}
+.bloco .nada{font-size:13px;color:var(--sub);margin:4px 0 0}
+.toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;width:max-content;max-width:min(92vw,480px);background:var(--txt);color:var(--bg);border-radius:12px;padding:10px 8px 10px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:10;font-size:14px}
+.toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast button{background:transparent;border:0;color:inherit;font-weight:700;cursor:pointer;min-height:36px;min-width:36px;padding:0 8px}
 @media (max-width:600px){td:first-child{white-space:normal;min-width:104px;max-width:128px}}
 </style>
 </head>
@@ -67,6 +92,8 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
   <h1>Voos saindo de Ribeirão Preto (RAO)</h1>
   <p class="sub" id="sub">Carregando…</p>
   <div id="faixas"></div>
+  <section class="status" id="status" hidden></section>
+  <section class="destaques" id="destaques" aria-label="Destaques"></section>
   <div class="legenda" id="legenda"></div>
   <nav class="semanas" id="atalhos" aria-label="Semanas"></nav>
   <div class="filtros">
@@ -78,6 +105,7 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
   <div id="semanas"></div>
   <footer id="rodape"></footer>
 </main>
+<div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-txt"></span><button id="toast-ver" hidden>Ver</button><button id="toast-x" aria-label="Fechar">✕</button></div>
 <script>
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -112,11 +140,86 @@ function cabecalho(){
   $('#sub').textContent=`Só ida · 1 adulto · econômica · ${Object.keys(D.destinos).length} destinos · atualizado ${quando(D.gerado_em)} · buscas às ${t.join(', ')}`;
   let f='';
   if(D.exemplo) f+=`<div class="faixa exemplo"><b>Dados de exemplo, fictícios.</b> A primeira busca real no Google Voos substitui estes números.</div>`;
-  if(D.falhas&&D.falhas.length) f+=`<div class="faixa falha">${D.falhas.length} de ${D.total_datas||D.dias.length} datas não foram buscadas desta vez (o Google recusou parte das consultas); elas mostram o preço da última busca que funcionou e entram nas próximas.</div>`;
   $('#faixas').innerHTML=f;
+  status();
+  destaques();
+  aviso();
   $('#rotulo500').textContent=`Só até ${brl(D.limite_painel)}`;
-  $('#legenda').innerHTML=`<span><i style="background:var(--verde-bg);border:1px solid var(--verde)"></i>abaixo de ${brl(D.limite_painel)}</span><span><i style="background:var(--quente-bg);border:1px solid var(--quente)"></i>abaixo de ${brl(D.limite_email)} (dispara e-mail)</span><span><b class="desce">▼</b> caiu / <b class="sobe">▲</b> subiu desde a 1ª busca</span>`;
-  $('#rodape').innerHTML=`Fonte: ${esc(D.fonte)}. Menor preço por pessoa em cada dia, só ida, direto ou com 1 conexão, sem bagagem despachada. Preço riscado: não apareceu na última busca daquela data. Os preços mudam a todo momento: confira no Google Voos antes de comprar.`;
+  $('#legenda').innerHTML=`<span><i style="background:var(--verde-bg);border:1px solid var(--verde)"></i>abaixo de ${brl(D.limite_painel)}</span><span><i style="background:var(--quente-bg);border:1px solid var(--quente)"></i>abaixo de ${brl(limAlerta())} (alerta)</span><span><b class="desce">▼</b> caiu / <b class="sobe">▲</b> subiu desde a 1ª busca</span>`;
+  $('#rodape').innerHTML=`Fonte: ${esc(D.fonte)}. Menor preço por pessoa em cada dia, só ida, direto ou com 1 conexão, sem bagagem despachada. Preço riscado: o voo não apareceu da última vez que o destino foi conferido naquela data. Os preços mudam a todo momento: confira no Google Voos antes de comprar.`;
+}
+
+function limAlerta(){return D.limite_alerta||D.limite_email}
+function hora(ts){return ts.split('T')[1]}
+function hojeISO(){const t=new Date();return `${t.getFullYear()}-${String(t.getMonth()+1).padStart(2,'0')}-${String(t.getDate()).padStart(2,'0')}`}
+function quandoLongo(ts){const d=ts.split('T')[0];return d===hojeISO()?`hoje às ${hora(ts)}`:`${curto(d)} às ${hora(ts)}`}
+function proxima(){
+  const t=(D.horarios_coleta||[]).slice().sort();if(!t.length)return'';
+  const n=new Date(),agora=`${String(n.getHours()).padStart(2,'0')}:${String(n.getMinutes()).padStart(2,'0')}`;
+  const h=t.find(x=>x>agora);return h?`hoje por volta das ${h}`:`amanhã por volta das ${t[0]}`;
+}
+function todas(f){const out=[];for(const d of D.dias)for(const [k,c] of Object.entries(D.precos[d]||{}))if(c.ok&&(!f||f(c,d,k)))out.push({...c,k,d});return out}
+function li(c,extra){const i=info(c.k);return `<li><span>${esc(i.nome)}${i.pais&&i.pais!=='Brasil'?` <small class="pais" style="display:inline">${esc(i.pais)}</small>`:''}<small>${dia(c.d)}${extra?' · '+extra:''}</small></span><a href="${google(alvo(c.k,c),c.d)}" target="_blank" rel="noopener" class="${cls(c.p)==='quente'?'sobe':cls(c.p)==='barato'?'desce':''}">${brl(c.p)}<small>Comprar ↗</small></a></li>`}
+
+function status(){
+  const ex=D.execucoes||[], u=ex[ex.length-1], el=$('#status');
+  if(D.exemplo&&!u){el.hidden=true;return}
+  const cob=D.cobertura, pct=cob&&cob.total?Math.round(cob.frescos_24h/cob.total*100):null;
+  let tipo='ok', titulo, txt;
+  if(!u){titulo=`Atualizado ${quandoLongo(D.gerado_em)}`;txt=''}
+  else if(!u.pares){tipo='falhou';titulo=`A busca de ${quandoLongo(u.quando)} não trouxe dados`;txt='O Google recusou as consultas desta vez. Os preços abaixo são das buscas anteriores; a próxima tenta de novo.'}
+  else{tipo=pct!=null&&pct<50?'parcial':'ok';titulo=`Busca de ${quandoLongo(u.quando)} concluída`;txt=`${u.pares} destino${u.pares>1?'s':''} × data conferidos no Google Voos · ${u.precos} preço${u.precos===1?'':'s'} encontrado${u.precos===1?'':'s'}`}
+  const linhas=[txt,pct!=null?`${pct}% das 4 semanas conferidas nas últimas 24 h${tipo==='parcial'?' (o Google recusa parte das consultas; as buscas seguintes completam)':''}`:'',`Próxima busca ${proxima()}.`].filter(Boolean);
+  const hist=ex.slice(-6).map(e=>`<span class="${e.pares?'ok':'falhou'}" title="${e.pares} de ${e.total} conferidos · ${e.precos} preços · ${Math.round((e.segundos||0)/60)} min"><b>${e.pares?'✓':'✕'}</b> ${curto(e.quando.split('T')[0])} ${hora(e.quando)} · ${e.total?Math.round(e.pares/e.total*100):0}%</span>`).join('');
+  el.className='status '+tipo;
+  el.innerHTML=`<span class="ponto"></span><div><b>${titulo}</b>${linhas.map(l=>`<p>${l}</p>`).join('')}${hist?`<div class="hist" aria-label="Últimas buscas">${hist}</div>`:''}</div>`;
+  el.hidden=false;
+}
+
+function destaques(){
+  const lim=limAlerta(), oks=todas();
+  const porPreco=(a,b)=>a.p-b.p||a.d.localeCompare(b.d);
+  const alertas=oks.filter(c=>c.p<lim).sort(porPreco);
+  const menor=oks.slice().sort(porPreco)[0];
+  let b1=`<div class="bloco${alertas.length?' alerta':''}" id="alertas"><h3>${alertas.length?`🔥 ${alertas.length} passage${alertas.length>1?'ns':'m'} abaixo de ${brl(lim)}`:`Alertas · abaixo de ${brl(lim)}`}</h3>`;
+  b1+=alertas.length?`<ul>${alertas.slice(0,5).map(c=>li(c)).join('')}</ul>${alertas.length>5?`<p class="nada">e mais ${alertas.length-5} nas tabelas abaixo</p>`:''}`
+    :`<p class="nada">Nenhuma passagem abaixo de ${brl(lim)} agora.${menor?` A mais barata das 4 semanas:`:''}</p>${menor?`<ul>${li(menor)}</ul>`:''}`;
+  b1+='</div>';
+  const vMax=oks.reduce((m,c)=>c.v>m?c.v:m,'');
+  const quedas=oks.filter(c=>c.q&&c.p<c.q&&c.v===vMax).sort((a,b)=>(a.p/a.q)-(b.p/b.q));
+  let b2=`<div class="bloco"><h3>Caíram na última busca${vMax?` (${quandoLongo(vMax)})`:''}</h3>`;
+  b2+=quedas.length?`<ul>${quedas.slice(0,4).map(c=>li(c,`<span class="desce">▼ ${Math.round((1-c.p/c.q)*100)}%</span>, era ${brl(c.q)}`)).join('')}</ul>`:'<p class="nada">Nenhum preço caiu na última busca.</p>';
+  b2+='</div>';
+  const sete=new Set(D.dias.slice(0,7));
+  const semana=oks.filter(c=>sete.has(c.d)&&c.p<D.limite_painel).sort(porPreco);
+  const menor7=oks.filter(c=>sete.has(c.d)).sort(porPreco)[0];
+  let b3=`<div class="bloco"><h3>Próximos 7 dias · ${semana.length} opç${semana.length===1?'ão':'ões'} abaixo de ${brl(D.limite_painel)}</h3>`;
+  b3+=semana.length?`<ul>${semana.slice(0,4).map(c=>li(c)).join('')}</ul>`:`<p class="nada">Nada abaixo de ${brl(D.limite_painel)} nos próximos 7 dias.${menor7?' O mais barato:':''}</p>${menor7?`<ul>${li(menor7)}</ul>`:''}`;
+  b3+='</div>';
+  $('#destaques').innerHTML=b1+b2+b3;
+}
+
+function aviso(){
+  const ler=(k,p)=>{try{const v=localStorage.getItem(k);return v==null?p:JSON.parse(v)}catch(e){return p}};
+  const gravar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
+  const lim=limAlerta(), chave=c=>`${c.d}|${c.k}|${c.p}`;
+  const alertas=todas(c=>c.p<lim).sort((a,b)=>a.p-b.p);
+  const vistos=new Set(ler('voos-rao-vistos',[]));
+  const novos=alertas.filter(c=>!vistos.has(chave(c)));
+  const ex=D.execucoes||[], u=ex[ex.length-1];
+  const jaViu=ler('voos-rao-busca-vista','')===D.gerado_em;
+  gravar('voos-rao-vistos',alertas.map(chave).slice(0,300));
+  gravar('voos-rao-busca-vista',D.gerado_em);
+  let msg='';
+  if(novos.length){const m=novos[0];msg=`🔥 ${novos.length>1?novos.length+' passagens novas':'Passagem nova'} abaixo de ${brl(lim)}: ${info(m.k).nome} ${brl(m.p)} · ${dia(m.d)}`}
+  else if(u&&!jaViu&&!D.exemplo) msg=u.pares?`✓ Busca de ${quandoLongo(u.quando)} concluída · ${u.precos} preços atualizados`:`A busca de ${quandoLongo(u.quando)} não trouxe dados; mostrando as anteriores`;
+  if(!msg) return;
+  const t=$('#toast');$('#toast-txt').textContent=msg;$('#toast-ver').hidden=!novos.length;
+  const fechar=()=>t.classList.remove('on');
+  $('#toast-x').onclick=fechar;
+  $('#toast-ver').onclick=()=>{fechar();$('#alertas').scrollIntoView({behavior:'smooth',block:'start'})};
+  requestAnimationFrame(()=>t.classList.add('on'));
+  setTimeout(fechar,novos.length?12000:6000);
 }
 
 function passa(k){
