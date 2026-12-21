@@ -1,10 +1,10 @@
-# Voos saindo de Ribeirão Preto (RAO)
+# Voos saindo de Ribeirão Preto, Ipatinga e Joinville
 
-Busca no Google Voos, 3 vezes por dia, as passagens que saem de RAO para uma lista de destinos, com o preço por pessoa (só ida, 1 adulto, econômica). Publica um painel com os preços, o status das buscas e os alertas.
+Busca no Google Voos, 3 vezes por dia, as passagens que saem de Ribeirão Preto (RAO), Ipatinga (IPN) e Joinville (JOI) para uma lista de destinos, com o preço por pessoa (só ida, 1 adulto, econômica). Publica um painel com os preços, o status das buscas e os alertas.
 
-**Destinos:** Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Ipatinga, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json`.
+**Destinos:** Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Ipatinga, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json` e vale para as três saídas (a cidade de saída sai da própria lista: de Ipatinga, Ipatinga não aparece). No topo do painel dá para escolher a cidade de saída.
 
-- **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília), cobrindo as próximas 4 semanas. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
+- **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília), cobrindo as próximas 4 semanas. Cada cidade de saída busca num computador separado do GitHub, ao mesmo tempo. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
 - **Painel:** https://voos.filipenoman.com.br/
 - **O que o painel mostra:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por Nordeste, Minas Gerais ou América do Sul, procurar um destino e ver só o que está abaixo de R$ 500.
 - **Status e alertas no topo do painel:** se a última busca deu certo, quantos destinos × datas foram conferidos, as últimas buscas e a próxima; as passagens **abaixo de R$ 300**; os preços que caíram na última busca; e as opções abaixo de R$ 500 nos próximos 7 dias. Ao abrir o painel, um aviso aparece quando surge passagem nova abaixo de R$ 300 desde a sua última visita.
@@ -35,6 +35,7 @@ Daí em diante roda sozinho nos três horários.
 
 Em `config.json`:
 
+- `origens`: as cidades de saída (código IATA e nome). Para incluir outra, acrescente aqui e também na linha `origem: [RAO, IPN, JOI]` de `.github/workflows/voos-rao.yml`.
 - `destinos`: a lista de destinos. Cada um tem nome, aeroportos (código IATA; Buenos Aires tem dois), país e grupo (usado no filtro do painel). Para incluir uma cidade, copie uma linha e troque os dados; `outros_nomes` ajuda quando o Google escreve o nome de outro jeito.
 - `regioes`: as regiões do Explorar, com o identificador do Google. Brasil (`/m/015fr`) e América do Sul (`/m/06n3y`) cobrem a lista atual.
 - `max_consultas_extras` (250): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
@@ -51,8 +52,8 @@ Para mudar os horários, edite a linha `cron` em `.github/workflows/voos-rao.yml
 
 - **Fonte:** a busca *Explorar* do Google Voos, pela biblioteca `flights` (fli). Uma consulta "de RAO para o Brasil" numa data devolve dezenas de cidades, cada uma com o menor preço do dia; ficam só as da lista. Por dia de voo são 2 consultas (Brasil e América do Sul), então as 4 semanas custam 56 consultas por busca.
 - **Busca direta:** o que o Explorar não trouxe é buscado rota por rota (RAO → destino numa data), até `max_consultas_extras` por execução, começando pelos pares data × destino conferidos há mais tempo. Assim as 3 execuções do dia se revezam e cobrem as 4 semanas mesmo quando o Google recusa boa parte das consultas. Um destino com 5 buscas seguidas sem voo é pulado no resto daquela execução.
-- **Histórico de preços:** cada busca grava o preço de cada destino em `docs/data/precos/AAAA-MM-DD.json` (um arquivo por data de voo). O painel lê esse histórico: o preço atual, o da 1ª busca (para o ▲▼) e se o voo ainda apareceu da última vez que o destino foi conferido naquela data (se sumiu, o preço fica riscado). Consulta recusada pelo Google não conta como conferida: o preço anterior continua valendo.
-- **Status das buscas:** cada execução grava em `docs/data/execucoes.json` quando rodou e quantos pares conferiu; o painel mostra as últimas.
+- **Histórico de preços:** cada busca grava o preço de cada destino em `docs/data/<saída>/precos/AAAA-MM-DD.json` (uma pasta por cidade de saída, um arquivo por data de voo). O painel lê esse histórico: o preço atual, o da 1ª busca (para o ▲▼) e se o voo ainda apareceu da última vez que o destino foi conferido naquela data (se sumiu, o preço fica riscado). Consulta recusada pelo Google não conta como conferida: o preço anterior continua valendo.
+- **Status das buscas:** cada execução grava em `docs/data/<saída>/execucoes.json` quando rodou e quantos pares conferiu; o painel mostra as últimas.
 - **Falhas:** o Google recusa boa parte das consultas que saem do GitHub, e recusa por fases. A cada 8 recusas seguidas o coletor espera 60 segundos e continua; depois de 4 esperas sem nenhum acerto, para e deixa o resto para a próxima execução. Se nada funcionar, o painel mostra a busca como sem dados e mantém os preços das anteriores.
 
 ## Limitações
@@ -67,7 +68,7 @@ Para mudar os horários, edite a linha `cron` em `.github/workflows/voos-rao.yml
 
 ```bash
 pip install -r requirements.txt
-python coletor.py --sem-email       # busca de verdade e atualiza docs/data
+python coletor.py --origem RAO      # busca de verdade e atualiza docs/data/RAO
 python exemplo.py                   # ou: dados fictícios, só para ver o painel
 python -m http.server -d docs 8000  # abra http://localhost:8000
 ```
