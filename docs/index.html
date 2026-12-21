@@ -134,6 +134,7 @@ async function json(url){try{const r=await fetch(url+'?t='+Date.now());return r.
 
 async function iniciar(){
   ORIGENS = (PRE&&PRE.origens) || await json('data/origens.json') || [{codigo:'RAO',nome:'Ribeirão Preto'}];
+  document.querySelector('.saida').hidden=ORIGENS.length<2;
   $('#origens').innerHTML=ORIGENS.map(o=>`<button data-o="${esc(o.codigo)}" aria-pressed="false">${esc(o.nome)}</button>`).join('');
   $('#origens').addEventListener('click',e=>{const b=e.target.closest('button');if(b)trocar(b.dataset.o)});
   $('#grupo').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;F.grupo=b.dataset.g;$('#grupo').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));desenhar()});
