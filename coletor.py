@@ -37,10 +37,9 @@ from zoneinfo import ZoneInfo
 RAIZ = Path(__file__).resolve().parent
 CFG = json.loads((RAIZ / "config.json").read_text(encoding="utf-8"))
 TZ = ZoneInfo(CFG.get("fuso", "America/Sao_Paulo"))
-ORIGEM = CFG["origem"]
+# Cidades de saída. Cada uma tem os próprios dados em docs/data/<código>/.
+ORIGENS: list[dict] = CFG.get("origens") or [{"codigo": CFG["origem"], "nome": CFG["origem_nome"]}]
 REGIOES: dict[str, str] = CFG["regioes"]  # nome da região -> id do Google (knowledge graph)
-DADOS = RAIZ / "docs" / "data"
-ESTADO = RAIZ / "estado" / "estado.json"
 MAX_OBS = 90  # observações guardadas por destino e data (3 por dia x 28 dias = 84)
 NOMES_BRASIL = {"brasil", "brazil"}
 PAISES = {"brasil": {"brasil", "brazil"}, "uruguai": {"uruguai", "uruguay"},
@@ -53,11 +52,32 @@ def norm(t: str) -> str:
     return "".join(ch for ch in t if not unicodedata.combining(ch)).strip().lower()
 
 
-DESTINOS: list[dict] = CFG["destinos"]
-for _d in DESTINOS:
+TODOS_DESTINOS: list[dict] = CFG["destinos"]
+for _d in TODOS_DESTINOS:
     _d["id"] = _d["aeroportos"][0]  # identificador estável do destino: o 1º aeroporto
     _d["_nomes"] = {norm(_d["nome"]), *(norm(n) for n in _d.get("outros_nomes", []))}
     _d["_paises"] = PAISES.get(norm(_d.get("pais", "")), {norm(_d.get("pais", ""))})
+
+ORIGEM = ORIGEM_NOME = ""
+DADOS = ESTADO = Path()
+DESTINOS: list[dict] = []
+
+
+def usar_origem(codigo: str):
+    """Escolhe a cidade de saída: pasta de dados, estado e destinos (sem a própria cidade)."""
+    global ORIGEM, ORIGEM_NOME, DADOS, ESTADO, DESTINOS
+    o = next((o for o in ORIGENS if o["codigo"] == codigo.upper()), None)
+    if not o:
+        raise SystemExit(f"Origem {codigo} não está em config.json (origens: "
+                         f"{', '.join(x['codigo'] for x in ORIGENS)})")
+    ORIGEM, ORIGEM_NOME = o["codigo"], o["nome"]
+    DADOS = RAIZ / "docs" / "data" / ORIGEM
+    ESTADO = RAIZ / "estado" / f"{ORIGEM}.json"
+    DESTINOS = [d for d in TODOS_DESTINOS if ORIGEM not in d["aeroportos"]
+                and norm(d["nome"]) != norm(ORIGEM_NOME)]
+
+
+usar_origem(os.environ.get("VOOS_ORIGEM") or ORIGENS[0]["codigo"])
 
 
 def casar(x: dict) -> dict | None:
@@ -101,7 +121,7 @@ def normalizar(d, data: str) -> dict | None:
     if (d.currency or "BRL").upper() != "BRL":
         return None
     nome = (d.name or "").strip()
-    if not nome or d.destination_airport == ORIGEM or nome.lower() == CFG["origem_nome"].lower():
+    if not nome or d.destination_airport == ORIGEM or nome.lower() == ORIGEM_NOME.lower():
         return None
     return {
         "data": data, "id": d.mid, "nome": nome, "pais": (d.country or "").strip(),
@@ -441,7 +461,7 @@ def resumo_email(painel: dict, achados: list[dict], ofertas: list[dict]) -> tupl
             + lista_html(ofertas[:20])) if ofertas else ""
     corpo_html = (
         "<div style='font:14px system-ui,sans-serif'>"
-        f"<p>Voos saindo de {html.escape(CFG['origem_nome'])} ({ORIGEM}) para os seus {len(DESTINOS)} destinos, "
+        f"<p>Voos saindo de {html.escape(ORIGEM_NOME)} ({ORIGEM}) para os seus {len(DESTINOS)} destinos, "
         "só ida, 1 adulto.</p>"
         f"{h_of}"
         "<h3 style='font:600 15px system-ui'>Mais barato de cada semana</h3><ul>"
@@ -534,7 +554,8 @@ def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo
     painel = {
         "gerado_em": quando, "hoje": hoje.isoformat(), "exemplo": exemplo,
         "fonte": "Dados de exemplo (fictícios)" if exemplo else "Google Voos",
-        "origem": ORIGEM, "origem_nome": CFG["origem_nome"],
+        "origem": ORIGEM, "origem_nome": ORIGEM_NOME,
+        "origens": [{"codigo": o["codigo"], "nome": o["nome"]} for o in ORIGENS],
         "grupos": list(dict.fromkeys(d["grupo"] for d in DESTINOS)),
         "limite_painel": CFG["limite_painel"], "limite_alerta": CFG["limite_email"],
         "limite_email": CFG["limite_email"],
@@ -550,11 +571,33 @@ def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo
 
 # --------------------------------------------------------------------------- principal
 
+def migrar_dados_antigos():
+    """Antes havia uma só saída, com os dados direto em docs/data: passam para docs/data/<1ª origem>."""
+    if ORIGEM != ORIGENS[0]["codigo"]:
+        return
+    velho = RAIZ / "docs" / "data"
+    if (velho / "precos").is_dir() and not (DADOS / "precos").exists():
+        DADOS.mkdir(parents=True, exist_ok=True)
+        for nome in ("precos", "execucoes.json", "latest.json"):
+            if (velho / nome).exists():
+                (velho / nome).rename(DADOS / nome)
+        log(f"Dados antigos movidos para {DADOS.relative_to(RAIZ)}")
+    est = RAIZ / "estado" / "estado.json"
+    if est.exists() and not ESTADO.exists():
+        est.rename(ESTADO)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sem-email", action="store_true")
     ap.add_argument("--forcar-resumo", action="store_true")
+    ap.add_argument("--origem", help="código da cidade de saída (padrão: a 1ª de config.json)")
     args = ap.parse_args()
+    if args.origem:
+        usar_origem(args.origem)
+    migrar_dados_antigos()
+    gravar_json(RAIZ / "docs" / "data" / "origens.json",
+                [{"codigo": o["codigo"], "nome": o["nome"]} for o in ORIGENS])
 
     agora = dt.datetime.now(TZ)
     hoje = agora.date()
