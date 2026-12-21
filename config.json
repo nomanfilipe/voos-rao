@@ -25,11 +25,12 @@
     {"nome": "Buenos Aires", "aeroportos": ["AEP", "EZE"], "pais": "Argentina", "grupo": "América do Sul"},
     {"nome": "Santiago", "aeroportos": ["SCL"], "pais": "Chile", "grupo": "América do Sul", "outros_nomes": ["Santiago de Chile"]}
   ],
-  "max_consultas_extras": 90,
+  "max_consultas_extras": 150,
+  "tempo_max_min": 22,
   "limite_painel": 500,
   "limite_email": 300,
   "max_escalas": 1,
   "hora_resumo": 7,
   "horarios_coleta": ["06:50", "12:50", "18:50"],
-  "pausa_segundos": [3.0, 6.0]
+  "pausa_segundos": [2.0, 4.0]
 }
