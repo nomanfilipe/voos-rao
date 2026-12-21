@@ -1,13 +1,19 @@
 # Voos saindo de Ribeirão Preto (RAO)
 
-Busca no Google Voos, 3 vezes por dia, as passagens que saem de Ribeirão Preto (RAO) para uma lista de destinos, com o preço por pessoa (só ida, 1 adulto, econômica). Publica um painel com os preços, o status das buscas e os alertas.
+Busca no Google Voos, 3 vezes por dia, as passagens que saem de Ribeirão Preto (RAO), com o preço por pessoa (só ida, 1 adulto, econômica). O painel tem três blocos:
 
-**Destinos (30):** São Paulo (Guarulhos e Congonhas), Campinas, Rio de Janeiro (Galeão e Santos Dumont), Belo Horizonte (Confins e Pampulha), Vitória, Ipatinga, Curitiba, Florianópolis, Porto Alegre, Brasília, Goiânia, Cuiabá, Campo Grande, Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Manaus, Belém, Montevidéu, Buenos Aires e Santiago. A lista fica em `config.json`. Dá para ter mais de uma cidade de saída (veja `origens` em Ajustes); com mais de uma, o painel mostra um seletor no topo.
+1. **João Pessoa, 15 a 31 de março:** calendário dia a dia, o dia mais barato com botão Comprar, os 3 mais baratos e a tendência do menor preço a cada busca.
+2. **Joinville, 15 a 30 de junho:** o mesmo, para Joinville.
+3. **Brasil, próximos 7, 15 e 30 dias:** o menor preço de cada destino em cada janela, ordenado pela janela escolhida.
 
-- **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília), cobrindo as próximas 4 semanas. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
+No topo, o status da última busca (se deu certo, quanto foi conferido e a próxima). As datas dos blocos 1 e 2 são buscadas em toda execução, antes do resto.
+
+**Destinos do bloco Brasil (28):** São Paulo (Guarulhos e Congonhas), Campinas, Rio de Janeiro (Galeão e Santos Dumont), Belo Horizonte (Confins e Pampulha), Vitória, Ipatinga, Curitiba, Florianópolis, Porto Alegre, Joinville, Brasília, Goiânia, Cuiabá, Campo Grande, Salvador, Aracaju, Maceió, Recife, João Pessoa, Natal, Fortaleza, Jericoacoara, São Luís, Teresina, Porto Seguro, Ilhéus, Manaus e Belém. A lista fica em `config.json`. Dá para ter mais de uma cidade de saída (veja `origens` em Ajustes); com mais de uma, o painel mostra um seletor no topo.
+
+- **Buscas:** 06:10, 12:10 e 18:10 (horário de Brasília): os dois períodos em foco e os próximos 30 dias. Cada busca leva até uns 40 minutos, porque o Google recusa parte das consultas e o coletor espera e tenta de novo.
 - **Painel:** https://voos.filipenoman.com.br/
-- **O que o painel mostra:** as 4 semanas, dia a dia: o menor preço de cada destino em cada dia, quanto ele subiu ou caiu desde a 1ª busca (▲▼) e um botão **Comprar** que abre o Google Voos na rota e na data. Dá para filtrar por região (Sudeste, Sul, Centro-Oeste, Nordeste, Norte, América do Sul), procurar um destino e ver só o que está abaixo de R$ 500.
-- **Status e alertas no topo do painel:** se a última busca deu certo, quantos destinos × datas foram conferidos, as últimas buscas e a próxima; as passagens **abaixo de R$ 300**; os preços que caíram na última busca; e as opções abaixo de R$ 500 nos próximos 7 dias. Ao abrir o painel, um aviso aparece quando surge passagem nova abaixo de R$ 300 desde a sua última visita.
+- **Aviso ao abrir:** quando o menor preço de João Pessoa ou de Joinville caiu desde a sua última visita, ou quando há uma busca nova.
+- **Cores no bloco Brasil:** verde abaixo de R$ 500, vermelho abaixo de R$ 300. Todo preço abre o Google Voos na rota e na data.
 - **E-mail:** desligado. Dá para ligar em `config.json` (`"email": true`), com os segredos do passo 4.
 
 Tudo roda de graça no GitHub (Actions + Pages). Não precisa de servidor.
@@ -36,12 +42,13 @@ Daí em diante roda sozinho nos três horários.
 Em `config.json`:
 
 - `origens`: as cidades de saída (código IATA e nome). Para incluir outra, acrescente aqui e também na linha `origem: [RAO]` de `.github/workflows/voos-rao.yml` (ex.: `[RAO, JOI]`); cada uma busca num computador separado do GitHub, ao mesmo tempo. Aeroportos pequenos podem não funcionar: em Ipatinga (IPN), por exemplo, o Google só mostra os voos depois que a página carrega no navegador, e a busca automática volta vazia.
-- `destinos`: a lista de destinos. Cada um tem nome, aeroportos (código IATA; Buenos Aires tem dois), país e grupo (usado no filtro do painel). Para incluir uma cidade, copie uma linha e troque os dados; `outros_nomes` ajuda quando o Google escreve o nome de outro jeito.
-- `regioes`: as regiões do Explorar, com o identificador do Google. Brasil (`/m/015fr`) e América do Sul (`/m/06n3y`) cobrem a lista atual.
+- `focos`: os períodos em foco (blocos 1 e 2): destino (código do 1º aeroporto em `destinos`), título, início e fim. Para mudar a viagem, troque as datas aqui.
+- `janelas` (7, 15, 30) e `dias_a_frente` (30): as janelas do bloco Brasil e quantos dias à frente são buscados.
+- `destinos`: a lista de destinos. Cada um tem nome, aeroportos (código IATA; São Paulo tem dois), país e grupo (a região que aparece embaixo do nome). Para incluir uma cidade, copie uma linha e troque os dados; `outros_nomes` ajuda quando o Google escreve o nome de outro jeito.
+- `regioes`: as regiões do Explorar, com o identificador do Google. Brasil (`/m/015fr`) cobre a lista atual.
 - `max_consultas_extras` (320): limite de buscas diretas por execução, para destinos que o Explorar não trouxe.
 - `tempo_max_min` (38): tempo máximo de busca por execução. O workflow corta em 50 minutos; deixe uma folga de uns 10.
 - `explorar_fracao` (0.5): parte desse tempo que pode ir para o Explorar antes da busca direta.
-- `dias_a_frente` (28): quantos dias cada busca cobre. 28 = 4 semanas; cada dia a mais soma 2 consultas.
 - `limite_painel` (500) e `limite_email` (300): os limites em reais (o de 300 é o dos alertas).
 - `email` (false): `true` para receber também por e-mail o resumo das 7h e os alertas.
 - `max_escalas` (1): 0 para só voos diretos, 2 para aceitar até 2 conexões (aparecem mais cidades pequenas).
@@ -50,8 +57,9 @@ Para mudar os horários, edite a linha `cron` em `.github/workflows/voos-rao.yml
 
 ## Como funciona
 
-- **Fonte:** a busca *Explorar* do Google Voos, pela biblioteca `flights` (fli). Uma consulta "de RAO para o Brasil" numa data devolve dezenas de cidades, cada uma com o menor preço do dia; ficam só as da lista. Por dia de voo são 2 consultas (Brasil e América do Sul), então as 4 semanas custam 56 consultas por busca.
-- **Busca direta:** o que o Explorar não trouxe é buscado rota por rota (RAO → destino numa data), até `max_consultas_extras` por execução, começando pelos pares data × destino conferidos há mais tempo. Assim as 3 execuções do dia se revezam e cobrem as 4 semanas mesmo quando o Google recusa boa parte das consultas. Um destino com 8 buscas seguidas sem voo (em datas sorteadas) é pulado no resto daquela execução.
+- **Fonte:** a busca *Explorar* do Google Voos, pela biblioteca `flights` (fli). Uma consulta "de RAO para o Brasil" numa data devolve dezenas de cidades, cada uma com o menor preço do dia; ficam só as da lista. Por dia de voo é 1 consulta, então os 30 dias custam 30 consultas por busca.
+- **Focos:** as datas de João Pessoa e de Joinville são buscadas rota por rota em toda execução, antes do resto (33 consultas).
+- **Busca direta:** o que o Explorar não trouxe é buscado rota por rota (RAO → destino numa data), até `max_consultas_extras` por execução, começando pelos pares data × destino conferidos há mais tempo. Assim as 3 execuções do dia se revezam e cobrem os 30 dias mesmo quando o Google recusa boa parte das consultas. Um destino com 8 buscas seguidas sem voo (em datas sorteadas) é pulado no resto daquela execução.
 - **Histórico de preços:** cada busca grava o preço de cada destino em `docs/data/<saída>/precos/AAAA-MM-DD.json` (uma pasta por cidade de saída, um arquivo por data de voo). O painel lê esse histórico: o preço atual, o da 1ª busca (para o ▲▼) e se o voo ainda apareceu da última vez que o destino foi conferido naquela data (se sumiu, o preço fica riscado). Consulta recusada pelo Google não conta como conferida: o preço anterior continua valendo.
 - **Status das buscas:** cada execução grava em `docs/data/<saída>/execucoes.json` quando rodou e quantos pares conferiu; o painel mostra as últimas.
 - **Falhas:** o Google recusa boa parte das consultas que saem do GitHub, e recusa por fases. A cada 8 recusas seguidas o coletor espera 60 segundos e continua; depois de 4 esperas sem nenhum acerto, para e deixa o resto para a próxima execução. Se nada funcionar, o painel mostra a busca como sem dados e mantém os preços das anteriores.
