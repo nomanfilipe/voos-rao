@@ -1,8 +1,6 @@
 {
   "origens": [
-    {"codigo": "RAO", "nome": "Ribeirão Preto"},
-    {"codigo": "IPN", "nome": "Ipatinga"},
-    {"codigo": "JOI", "nome": "Joinville"}
+    {"codigo": "RAO", "nome": "Ribeirão Preto"}
   ],
   "fuso": "America/Sao_Paulo",
   "dias_a_frente": 28,
