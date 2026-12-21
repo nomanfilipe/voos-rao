@@ -10,6 +10,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0f1115;--card:#181b21;--txt:#e9ebee;--sub:#9ba4ae;--linha:#2a2f37;
   --verde:#62d394;--verde-bg:#11301f;--quente:#ff8f85;--quente-bg:#3b1613;--acento:#8fb2ff;--amarelo:#f0b44c}}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--txt)}
 main{max-width:1100px;margin:0 auto;padding:16px 14px 40px}
 h1{font-size:21px;margin:2px 0 4px}
@@ -81,6 +82,9 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
 .bloco li a.sobe{color:var(--quente)} .bloco li a.desce{color:var(--verde)}
 .bloco li a small{font-weight:500;color:var(--acento)}
 .bloco .nada{font-size:13px;color:var(--sub);margin:4px 0 0}
+.saida{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin:10px 0 4px}
+.saida>span{font-size:13px;color:var(--sub)}
+.saida .seg button{font-weight:600}
 .toast{position:fixed;left:50%;bottom:18px;transform:translate(-50%,16px);opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;width:max-content;max-width:min(92vw,480px);background:var(--txt);color:var(--bg);border-radius:12px;padding:10px 8px 10px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:10;font-size:14px}
 .toast.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .toast button{background:transparent;border:0;color:inherit;font-weight:700;cursor:pointer;min-height:36px;min-width:36px;padding:0 8px}
@@ -89,9 +93,11 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
 </head>
 <body>
 <main>
-  <h1>Voos saindo de Ribeirão Preto (RAO)</h1>
+  <h1 id="titulo">Voos saindo de Ribeirão Preto (RAO)</h1>
+  <div class="saida"><span>Saindo de</span><div class="seg" role="group" aria-label="Cidade de saída" id="origens"></div></div>
   <p class="sub" id="sub">Carregando…</p>
   <div id="faixas"></div>
+  <div id="conteudo">
   <section class="status" id="status" hidden></section>
   <section class="destaques" id="destaques" aria-label="Destaques"></section>
   <div class="legenda" id="legenda"></div>
@@ -103,6 +109,7 @@ footer{color:var(--sub);font-size:12px;margin-top:34px}
   </div>
   <section id="ranking"></section>
   <div id="semanas"></div>
+  </div>
   <footer id="rodape"></footer>
 </main>
 <div class="toast" id="toast" role="status" aria-live="polite"><span id="toast-txt"></span><button id="toast-ver" hidden>Ver</button><button id="toast-x" aria-label="Fechar">✕</button></div>
@@ -111,7 +118,8 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const brl = v => v == null ? '—' : 'R$ ' + Number(v).toLocaleString('pt-BR');
 const SEM = ['dom','seg','ter','qua','qui','sex','sáb'];
-let D, F = {grupo:'', busca:'', so500:false};
+let D, ORIGENS = [], F = {grupo:'', busca:'', so500:false};
+const PRE = window.DADOS;  // dados embutidos (prévia): {origens, porOrigem} ou um latest.json só
 
 function dia(iso){const [y,m,d]=iso.split('-').map(Number);return `${SEM[new Date(y,m-1,d).getDay()]} ${String(d).padStart(2,'0')}/${String(m).padStart(2,'0')}`}
 function curto(iso){const [,m,d]=iso.split('-');return `${d}/${m}`}
@@ -125,13 +133,41 @@ function sem_acento(s){return String(s).normalize('NFD').replace(/[\u0300-\u036f
 async function json(url){try{const r=await fetch(url+'?t='+Date.now());return r.ok?await r.json():null}catch(e){return null}}
 
 async function iniciar(){
-  D = window.DADOS || await json('data/latest.json');
-  if(!D){$('#sub').textContent='Ainda não há dados. A primeira busca roda no próximo horário agendado, ou rode o workflow manualmente no GitHub (aba Actions).';return}
-  cabecalho();
-  $('#grupo').innerHTML=['',...(D.grupos||[])].map(g=>`<button data-g="${esc(g)}" aria-pressed="${g===''}">${g?esc(g):'Todos'}</button>`).join('');
+  ORIGENS = (PRE&&PRE.origens) || await json('data/origens.json') || [{codigo:'RAO',nome:'Ribeirão Preto'}];
+  $('#origens').innerHTML=ORIGENS.map(o=>`<button data-o="${esc(o.codigo)}" aria-pressed="false">${esc(o.nome)}</button>`).join('');
+  $('#origens').addEventListener('click',e=>{const b=e.target.closest('button');if(b)trocar(b.dataset.o)});
   $('#grupo').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;F.grupo=b.dataset.g;$('#grupo').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));desenhar()});
   $('#busca').addEventListener('input',e=>{F.busca=e.target.value;desenhar()});
   $('#so500').addEventListener('change',e=>{F.so500=e.target.checked;desenhar()});
+  window.addEventListener('hashchange',()=>{const c=location.hash.slice(1).toUpperCase();if(c&&D&&c!==D.origem&&ORIGENS.some(o=>o.codigo===c))trocar(c)});
+  let pedida=location.hash.slice(1).toUpperCase();
+  if(!ORIGENS.some(o=>o.codigo===pedida)){try{pedida=localStorage.getItem('voos-rao-origem')||''}catch(e){pedida=''}}
+  await trocar(ORIGENS.some(o=>o.codigo===pedida)?pedida:ORIGENS[0].codigo);
+}
+
+async function trocar(cod){
+  const o=ORIGENS.find(x=>x.codigo===cod)||ORIGENS[0];
+  $('#origens').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.o===o.codigo)));
+  try{localStorage.setItem('voos-rao-origem',o.codigo)}catch(e){}
+  try{history.replaceState(null,'','#'+o.codigo)}catch(e){}
+  const titulo=`Voos saindo de ${o.nome} (${o.codigo})`;
+  $('#titulo').textContent=titulo;document.title=titulo;
+  $('#sub').textContent='Carregando…';
+  if(PRE&&PRE.porOrigem) D=PRE.porOrigem[o.codigo]||null;
+  else{
+    D=await json(`data/${o.codigo}/latest.json`);
+    if(!D&&o.codigo===ORIGENS[0].codigo) D=(PRE&&PRE.dias?PRE:null)||await json('data/latest.json');
+  }
+  if(!D||(D.origem&&D.origem!==o.codigo)){
+    D=null;$('#conteudo').hidden=true;$('#faixas').innerHTML='';$('#rodape').innerHTML='';
+    $('#sub').textContent=`Ainda não há buscas saindo de ${o.nome}. A primeira roda no próximo horário agendado (06:10, 12:10 ou 18:10); depois disso os preços aparecem aqui.`;
+    return;
+  }
+  $('#conteudo').hidden=false;
+  const grupos=D.grupos||[];
+  if(F.grupo&&!grupos.includes(F.grupo)) F.grupo='';
+  $('#grupo').innerHTML=['',...grupos].map(g=>`<button data-g="${esc(g)}" aria-pressed="${g===F.grupo}">${g?esc(g):'Todos'}</button>`).join('');
+  cabecalho();
   desenhar();
 }
 
@@ -199,19 +235,22 @@ function destaques(){
   $('#destaques').innerHTML=b1+b2+b3;
 }
 
+let tAviso;
 function aviso(){
+  $('#toast').classList.remove('on');clearTimeout(tAviso);
   const ler=(k,p)=>{try{const v=localStorage.getItem(k);return v==null?p:JSON.parse(v)}catch(e){return p}};
   const gravar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
   const lim=limAlerta(), chave=c=>`${c.d}|${c.k}|${c.p}`;
   const alertas=todas(c=>c.p<lim).sort((a,b)=>a.p-b.p);
-  const vistos=new Set(ler('voos-rao-vistos',[]));
+  const kv='voos-rao-vistos-'+D.origem, kb='voos-rao-busca-vista-'+D.origem;
+  const vistos=new Set(ler(kv,[]));
   const novos=alertas.filter(c=>!vistos.has(chave(c)));
   const ex=D.execucoes||[], u=ex[ex.length-1];
-  const jaViu=ler('voos-rao-busca-vista','')===D.gerado_em;
-  gravar('voos-rao-vistos',alertas.map(chave).slice(0,300));
-  gravar('voos-rao-busca-vista',D.gerado_em);
+  const jaViu=ler(kb,'')===D.gerado_em;
+  gravar(kv,alertas.map(chave).slice(0,300));
+  gravar(kb,D.gerado_em);
   let msg='';
-  if(novos.length){const m=novos[0];msg=`🔥 ${novos.length>1?novos.length+' passagens novas':'Passagem nova'} abaixo de ${brl(lim)}: ${info(m.k).nome} ${brl(m.p)} · ${dia(m.d)}`}
+  if(novos.length){const m=novos[0];msg=`🔥 ${novos.length>1?novos.length+' passagens novas':'Passagem nova'} abaixo de ${brl(lim)} saindo de ${D.origem_nome}: ${info(m.k).nome} ${brl(m.p)} · ${dia(m.d)}`}
   else if(u&&!jaViu&&!D.exemplo) msg=u.pares?`✓ Busca de ${quandoLongo(u.quando)} concluída · ${u.precos} preços atualizados`:`A busca de ${quandoLongo(u.quando)} não trouxe dados; mostrando as anteriores`;
   if(!msg) return;
   const t=$('#toast');$('#toast-txt').textContent=msg;$('#toast-ver').hidden=!novos.length;
@@ -219,7 +258,7 @@ function aviso(){
   $('#toast-x').onclick=fechar;
   $('#toast-ver').onclick=()=>{fechar();$('#alertas').scrollIntoView({behavior:'smooth',block:'start'})};
   requestAnimationFrame(()=>t.classList.add('on'));
-  setTimeout(fechar,novos.length?12000:6000);
+  tAviso=setTimeout(fechar,novos.length?12000:6000);
 }
 
 function passa(k){
