@@ -2,9 +2,9 @@ name: Voos RAO
 
 on:
   schedule:
-    # Horários em UTC. Brasília = UTC-3, então: 06:50, 12:50 e 18:50.
-    # Cada busca cobre 4 semanas e leva uns 5 minutos; o resumo chega por volta das 7h.
-    - cron: "50 9,15,21 * * *"
+    # Horários em UTC. Brasília = UTC-3, então: 06:10, 12:10 e 18:10.
+    # Cada busca cobre 4 semanas e leva até uns 40 minutos; o resumo chega antes das 7h.
+    - cron: "10 9,15,21 * * *"
   # Roda também quando o código ou a lista de destinos muda (a 1ª vez, logo após subir o projeto).
   push:
     branches: [main]
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   buscar:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
