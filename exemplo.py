@@ -53,10 +53,17 @@ def main():
         datas = [t.date() + dt.timedelta(days=d) for d in range(C.CFG["dias_a_frente"])]
         isos = [d.isoformat() for d in datas]
         achados = [x for d in datas for x in gerar(d, (d - t.date()).days, t.isoformat())]
+        total = len(isos) * len(C.DESTINOS)
+        pares = total if n % 4 else int(total * 0.6)  # de vez em quando o Google recusa parte
+        execucao = {"pares": pares, "total": total, "precos": len(achados), "consultas": pares + 20,
+                    "segundos": 1500}
         if n < len(execucoes) - 1:
             C.registrar_precos(achados, isos, t.strftime("%Y-%m-%dT%H:%M"), pasta / "precos")
+            hist = C.ler_json(pasta / "execucoes.json", [])
+            C.gravar_json(pasta / "execucoes.json",
+                          (hist + [{"quando": t.strftime("%Y-%m-%dT%H:%M"), **execucao}])[-12:])
         else:
-            C.publicar(achados, [], isos, t, pasta, exemplo=True)
+            C.publicar(achados, [], isos, t, pasta, exemplo=True, execucao=execucao)
     print(f"Dados de exemplo gravados em {pasta} ({len(execucoes)} buscas simuladas)")
 
 
