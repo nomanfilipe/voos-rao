@@ -30,6 +30,7 @@
   "explorar_fracao": 0.5,
   "limite_painel": 500,
   "limite_email": 300,
+  "email": false,
   "max_escalas": 1,
   "hora_resumo": 7,
   "horarios_coleta": ["06:10", "12:10", "18:10"],
