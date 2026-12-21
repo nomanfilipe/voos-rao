@@ -5,7 +5,8 @@ Voos saindo de Ribeirão Preto (RAO): busca no Google Voos, painel e alertas por
 Para cada dia das próximas 4 semanas, faz uma busca "Explorar" do Google Voos para cada
 região de config.json (Brasil e América do Sul). Cada busca devolve dezenas de destinos com
 o menor preço do dia; ficam só os destinos listados em config.json. O destino da lista que
-o Explorar não trouxer numa data é buscado direto, rota por rota (até max_consultas_extras).
+o Explorar não trouxer numa data é buscado direto, rota por rota (até max_consultas_extras),
+revezando entre as execuções os pares data × destino buscados há mais tempo.
 
 Uso:
   python coletor.py                  busca, atualiza o painel e envia os e-mails devidos
@@ -151,31 +152,46 @@ def buscar_rota(data: str, dest: dict) -> dict | None:
     }
 
 
-def coletar(datas: list[str]) -> tuple[list[dict], list[dict], list[str]]:
-    """Busca as datas e devolve (achados, falhas, datas buscadas com sucesso).
+def buscado_em(data: str, did: str) -> str:
+    """Quando o par data × destino foi buscado com sucesso pela última vez ("" se nunca)."""
+    doc = ler_json(DADOS / "precos" / f"{data}.json", None) or {}
+    x = doc.get("destinos", {}).get(did) or {}
+    return x.get("buscado") or doc.get("ultima_busca") or ""
 
-    1º o Explorar (2 consultas por data cobrem todos os destinos). Se o Google recusar o
-    Explorar, ele é abandonado nesta execução. 2º a busca direta, rota por rota, para o que
-    faltou: começa pelas datas buscadas há mais tempo, para que as 3 execuções do dia se
-    revezem e cubram as 4 semanas. Tudo dentro de tempo_max_min, para caber no limite do GitHub.
+
+def coletar(datas: list[str]) -> tuple[list[dict], list[dict], dict[str, set]]:
+    """Busca as datas e devolve (achados, falhas, buscados = {data: {ids buscados}}).
+
+    O Google recusa boa parte das consultas vindas do GitHub, e recusa por fases. Por isso:
+    1º o Explorar (uma consulta por data e região traz vários destinos de uma vez), até
+       explorar_fracao do prazo ou 20 recusas seguidas;
+    2º a busca direta, rota por rota, começando pelos pares data × destino buscados há mais
+       tempo, para que as execuções do dia se revezem e cubram as 4 semanas. A cada 8
+       recusas seguidas, uma pausa de 60 s; depois de 4 pausas sem nenhum acerto, para.
+    Cada par é marcado como buscado só quando a consulta funcionou: preço de destino cuja
+    consulta foi recusada continua valendo, e não aparece riscado como se tivesse sumido.
+    Tudo dentro de tempo_max_min, para caber no limite do GitHub.
     """
     inicio = time.monotonic()
-    prazo = CFG.get("tempo_max_min", 22) * 60
-    no_prazo = lambda: time.monotonic() - inicio < prazo  # noqa: E731
+    prazo = CFG.get("tempo_max_min", 38) * 60
+    decorrido = lambda: time.monotonic() - inicio  # noqa: E731
     achados: dict[tuple, dict] = {}
-    datas_ok: set[str] = set()
+    buscados: dict[str, set] = {}
 
     def guardar(x: dict):
         k = (x["data"], x["id"])
         if k not in achados or x["preco"] < achados[k]["preco"]:
             achados[k] = x
 
+    def marcar(data: str, ids):
+        buscados.setdefault(data, set()).update(ids)
+
     # 1. Explorar
-    pendentes = [(d, nome, rid) for d in datas for nome, rid in REGIOES.items()]
-    random.shuffle(pendentes)  # cada execução começa por datas diferentes
-    seguidas = 0
-    for n, (data, nome, rid) in enumerate(pendentes):
-        if not no_prazo():
+    ordem_datas = sorted(datas, key=lambda d: (min(buscado_em(d, x["id"]) for x in DESTINOS), random.random()))
+    pendentes = [(d, nome, rid) for d in ordem_datas for nome, rid in REGIOES.items()]
+    seguidas = ok_explorar = 0
+    for data, nome, rid in pendentes:
+        if decorrido() > prazo * CFG.get("explorar_fracao", 0.5):
             break
         try:
             for x in explorar(data, rid):
@@ -183,63 +199,60 @@ def coletar(datas: list[str]) -> tuple[list[dict], list[dict], list[str]]:
                 if d:
                     guardar({**x, "id": d["id"], "nome": d["nome"], "pais": d.get("pais", ""),
                              "grupo": d["grupo"]})
-            datas_ok.add(data)
-            seguidas = 0
+                    marcar(data, [d["id"]])  # só o que veio; o resto a busca direta confere
+            seguidas, ok_explorar = 0, ok_explorar + 1
         except Exception as e:  # noqa: BLE001
             seguidas += 1
             log(f"Explorar falhou {data} {nome}: {str(e)[:120]}")
-            if seguidas >= 6:
-                log("Explorar recusado 6 vezes seguidas; seguindo só com a busca direta.")
+            if seguidas >= 20:
+                log("Explorar recusado 20 vezes seguidas; seguindo com a busca direta.")
                 break
         pausa()
-    log(f"Explorar: {len(datas_ok)} de {len(datas)} datas com resultado")
+    log(f"Explorar: {ok_explorar} consultas com resultado, {len(buscados)} de {len(datas)} datas "
+        f"em {int(decorrido())} s")
 
     # 2. Busca direta, rota por rota, para o que faltou
-    def ultima(data: str) -> str:
-        return (ler_json(DADOS / "precos" / f"{data}.json", None) or {}).get("ultima_busca") or ""
-
-    ordem = sorted(datas, key=lambda d: (d in datas_ok, ultima(d), d))
-    limite = CFG.get("max_consultas_extras", 150)
-    feitas = com_preco = erros = 0
+    pares = [(data, d) for data in datas for d in DESTINOS if d["id"] not in buscados.get(data, ())]
+    pares.sort(key=lambda p: (buscado_em(p[0], p[1]["id"]), p[0]))
+    limite = CFG.get("max_consultas_extras", 250)
+    feitas = com_preco = erros = pausas = 0
     vazios: dict[str, int] = {}
-    for data in ordem:
-        faltam = [d for d in DESTINOS if (data, d["id"]) not in achados and vazios.get(d["id"], 0) < 5]
-        if not faltam:
+    for data, d in pares:
+        if feitas >= limite or decorrido() > prazo:
+            break
+        if vazios.get(d["id"], 0) >= 5:  # 5 buscas sem voo: o destino sai desta execução
             continue
-        # Uma data é buscada inteira ou não é buscada: preço de destino não buscado não pode
-        # aparecer riscado como se tivesse sumido.
-        if data not in datas_ok and (feitas + len(faltam) > limite or not no_prazo()):
-            break
-        sucesso = False
-        for d in faltam:
-            if data in datas_ok and (feitas >= limite or not no_prazo()):
-                break
-            feitas += 1
-            try:
-                x = buscar_rota(data, d)
-                sucesso, erros = True, 0
-            except Exception as e:  # noqa: BLE001
-                erros += 1
-                log(f"Busca direta falhou {data} {d['nome']}: {str(e)[:120]}")
-                x = None
-            if x:
-                guardar(x)
-                com_preco += 1
-                vazios[d["id"]] = 0
-            elif erros == 0:  # buscou e não há voo; 5 datas assim, o destino sai desta execução
-                vazios[d["id"]] = vazios.get(d["id"], 0) + 1
-            pausa()
+        feitas += 1
+        try:
+            x = buscar_rota(data, d)
+        except Exception as e:  # noqa: BLE001
+            erros += 1
+            log(f"Busca direta falhou {data} {d['nome']}: {str(e)[:120]}")
             if erros >= 8:
-                break
-        if sucesso:
-            datas_ok.add(data)
-        if erros >= 8:
-            log("Busca direta recusada 8 vezes seguidas; parando.")
-            break
-    log(f"Busca direta: {feitas} consultas, {com_preco} com preço; "
-        f"{len(datas_ok)} de {len(datas)} datas buscadas em {int(time.monotonic() - inicio)} s")
-    falhas = [{"data": d} for d in datas if d not in datas_ok]
-    return sorted(achados.values(), key=lambda x: (x["data"], x["preco"])), falhas, sorted(datas_ok)
+                pausas += 1
+                if pausas > 4:
+                    log("Busca direta recusada em todas as tentativas; parando.")
+                    break
+                log(f"8 recusas seguidas; pausa de 60 s ({pausas}/4)")
+                time.sleep(60)
+                erros = 0
+            else:
+                pausa()
+            continue
+        erros = pausas = 0
+        marcar(data, [d["id"]])
+        if x:
+            guardar(x)
+            com_preco += 1
+            vazios[d["id"]] = 0
+        else:
+            vazios[d["id"]] = vazios.get(d["id"], 0) + 1
+        pausa()
+    pares_ok = sum(len(v) for v in buscados.values())
+    log(f"Busca direta: {feitas} consultas, {com_preco} com preço. Total: {pares_ok} de "
+        f"{len(datas) * len(DESTINOS)} pares data × destino buscados em {int(decorrido())} s")
+    falhas = [{"data": d} for d in datas if d not in buscados]
+    return sorted(achados.values(), key=lambda x: (x["data"], x["preco"])), falhas, buscados
 
 
 # --------------------------------------------------------------------------- histórico de preços
@@ -252,12 +265,20 @@ def adicionar_obs(obs: list, quando: str, preco: int):
     del obs[:-MAX_OBS]
 
 
-def registrar_precos(achados: list[dict], datas: list[str], quando: str, pasta: Path):
-    """Grava, por data de voo, o preço de cada destino nesta busca."""
+def registrar_precos(achados: list[dict], buscados: dict[str, set], quando: str, pasta: Path):
+    """Grava, por data de voo, o preço de cada destino nesta busca.
+
+    buscados = {data: {ids}}: os pares cuja consulta funcionou (com ou sem voo). Cada destino
+    guarda em "buscado" quando foi conferido pela última vez; o preço só aparece riscado se
+    o destino foi conferido depois do último preço visto e o voo não apareceu.
+    """
     pasta.mkdir(parents=True, exist_ok=True)
-    for data in datas:
+    for data, ids in buscados.items():
         arq = pasta / f"{data}.json"
         doc = ler_json(arq, None) or {"data": data, "destinos": {}}
+        # Arquivos antigos não têm "buscado": vale a última busca da data.
+        for d in doc["destinos"].values():
+            d.setdefault("buscado", doc.get("ultima_busca"))
         for x in achados:
             if x["data"] != data:
                 continue
@@ -265,10 +286,13 @@ def registrar_precos(achados: list[dict], datas: list[str], quando: str, pasta: 
             d.update(nome=x["nome"], pais=x["pais"], grupo=x["grupo"], aeroporto=x["aeroporto"],
                      cia=x["cia"], escalas=x["escalas"])
             adicionar_obs(d["obs"], quando, x["preco"])
+        for did in ids:
+            if did in doc["destinos"]:
+                doc["destinos"][did]["buscado"] = quando
         doc["ultima_busca"] = quando
         gravar_json(arq, doc)
-    if datas:
-        limite = (dt.date.fromisoformat(min(datas)) - dt.timedelta(days=30)).isoformat()
+    if buscados:
+        limite = (dt.date.fromisoformat(min(buscados)) - dt.timedelta(days=30)).isoformat()
         for velho in pasta.glob("*.json"):
             if velho.stem < limite:
                 velho.unlink()
@@ -459,12 +483,14 @@ def gravar_json(arq: Path, obj):
     arq.write_text(json.dumps(obj, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
 
-def publicar(achados, falhas, datas_ok, agora: dt.datetime, pasta: Path, exemplo=False) -> dict:
+def publicar(achados, falhas, buscados, agora: dt.datetime, pasta: Path, exemplo=False) -> dict:
     """Grava o histórico desta busca e monta o latest.json que o painel lê."""
     hoje = agora.date()
     dias = [(hoje + dt.timedelta(days=d)).isoformat() for d in range(CFG["dias_a_frente"])]
     quando = agora.strftime("%Y-%m-%dT%H:%M")
-    registrar_precos(achados, datas_ok, quando, pasta / "precos")
+    if not isinstance(buscados, dict):  # lista de datas: todos os destinos delas foram buscados
+        buscados = {d: {x["id"] for x in DESTINOS} for d in buscados}
+    registrar_precos(achados, buscados, quando, pasta / "precos")
     destinos = {d["id"]: {"nome": d["nome"], "pais": d.get("pais", ""), "grupo": d["grupo"]} for d in DESTINOS}
     precos: dict[str, dict] = {}
     for d in dias:
@@ -476,14 +502,14 @@ def publicar(achados, falhas, datas_ok, agora: dt.datetime, pasta: Path, exemplo
         for k, x in doc["destinos"].items():
             if not x.get("obs") or k not in destinos:
                 continue
-            # p = preço atual, i = 1ª busca, v = quando foi visto, ok = apareceu na última busca
-            # da data, a = aeroporto do preço atual (para o link de compra)
+            # p = preço atual, i = 1ª busca, v = quando foi visto, ok = apareceu na última vez que
+            # o destino foi conferido nessa data, a = aeroporto do preço atual (para o link de compra)
             linha[k] = {"p": x["obs"][-1][1], "i": x["obs"][0][1], "v": x["obs"][-1][0],
-                        "ok": x["obs"][-1][0] == ult, "a": x.get("aeroporto")}
+                        "ok": x["obs"][-1][0] == (x.get("buscado") or ult), "a": x.get("aeroporto")}
         precos[d] = linha
     painel = {
         "gerado_em": quando, "hoje": hoje.isoformat(), "exemplo": exemplo,
-        "fonte": "Dados de exemplo (fictícios)" if exemplo else "Google Voos (Explorar)",
+        "fonte": "Dados de exemplo (fictícios)" if exemplo else "Google Voos",
         "origem": ORIGEM, "origem_nome": CFG["origem_nome"],
         "grupos": list(dict.fromkeys(d["grupo"] for d in DESTINOS)),
         "limite_painel": CFG["limite_painel"], "limite_email": CFG["limite_email"],
@@ -510,7 +536,7 @@ def main():
 
     log(f"Buscando {len(datas)} datas x {len(REGIOES)} regiões a partir de {ORIGEM} "
         f"({len(DESTINOS)} destinos na lista)…")
-    achados, falhas, datas_ok = coletar(datas)
+    achados, falhas, buscados = coletar(datas)
     log(f"{len(achados)} preços (destino x data); {len(falhas)} datas sem busca")
 
     if not achados:
@@ -523,7 +549,7 @@ def main():
         gravar_json(ESTADO, estado)
         sys.exit(2)
 
-    painel = publicar(achados, falhas, datas_ok, agora, DADOS)
+    painel = publicar(achados, falhas, buscados, agora, DADOS)
 
     estado["avisados"] = {k: v for k, v in estado.get("avisados", {}).items() if k[:10] >= hoje.isoformat()}
     ofertas = novas_ofertas(achados, estado)
